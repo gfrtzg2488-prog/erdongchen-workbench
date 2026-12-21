@@ -1,0 +1,1016 @@
+/* ============================================================
+   启程 CRM · 应用内核（会话 / 权限 / 路由 / 全局动作）
+   ============================================================ */
+(function () {
+  'use strict';
+
+  var SESSION_KEY = 'qicheng.crm.session';
+  var I = UI.icon;
+
+  var App = {
+    state: {
+      session: null,          // { userId }
+      route: { name: 'dashboard', query: {} },
+      ui: {
+        customer: { kw: '', level: 'all', status: 'all', owner: 'all', page: 1 },
+        project: { kw: '', stage: 'all', view: 'list', page: 1 },
+        foresight: { kw: '', conf: 'all', status: 'all', page: 1 },
+        toastSeen: false
+      }
+    },
+
+    /* ---------------- 会话与权限 ---------------- */
+    init: function () {
+      DB.init();
+      var saved = null;
+      try { saved = localStorage.getItem(SESSION_KEY); } catch (e) { saved = null; }
+      if (saved && DB.user(saved).id === saved) this.state.session = { userId: saved };
+      else if (saved) this.state.session = { userId: saved };
+
+      window.addEventListener('hashchange', this.onHash.bind(this));
+      this.parseHash();
+      this.render();
+    },
+
+    me: function () {
+      return this.state.session ? DB.user(this.state.session.userId) : null;
+    },
+    roleDef: function () {
+      var me = this.me();
+      return me ? DB.ROLES.filter(function (r) { return r.id === me.role; })[0] : null;
+    },
+    matrix: function () {
+      var me = this.me();
+      return me ? DB.data.roleMatrix[me.role] : null;
+    },
+    can: function (key) {
+      var m = this.matrix();
+      if (!m) return false;
+      if (m.perms[key]) return true;
+      return false;
+    },
+    scope: function () {
+      var m = this.matrix();
+      return m ? m.scope : 'self';
+    },
+    scopeLabel: function () {
+      return { all: '全部数据', team: '本团队数据', self: '仅本人数据' }[this.scope()] || '仅本人数据';
+    },
+    inScope: function (ownerId) {
+      var me = this.me();
+      if (!me) return false;
+      var s = this.scope();
+      if (s === 'all') return true;
+      if (s === 'team') return DB.user(ownerId).team === me.team;
+      return ownerId === me.id;
+    },
+    teamUsers: function () {
+      var me = this.me();
+      var s = this.scope();
+      return DB.data.users.filter(function (u) {
+        if (s === 'all') return true;
+        if (s === 'team') return u.team === me.team;
+        return u.id === me.id;
+      });
+    },
+
+    /* ---------------- 数据视图（已按数据范围过滤） ---------------- */
+    customers: function () {
+      var self = this;
+      return DB.data.customers.filter(function (c) { return self.inScope(c.owner); });
+    },
+    projects: function () {
+      var self = this;
+      return DB.data.projects.filter(function (p) { return self.inScope(p.owner); });
+    },
+    foreseeables: function () {
+      var self = this;
+      return DB.data.foreseeables.filter(function (p) { return self.inScope(p.owner); });
+    },
+
+    /* ---------------- 路由 ---------------- */
+    parseHash: function () {
+      var h = (location.hash || '').replace(/^#\/?/, '');
+      var seg = h.split('?');
+      var paths = (seg[0] || 'dashboard').split('/');
+      var query = {};
+      if (seg[1]) {
+        seg[1].split('&').forEach(function (kv) {
+          var p = kv.split('=');
+          if (p[0]) query[decodeURIComponent(p[0])] = decodeURIComponent(p[1] || '');
+        });
+      }
+      var name = paths[0] || 'dashboard';
+      if (name === 'settings') name = 'settings-' + (paths[1] || 'roles');
+      this.state.route = { name: name, query: query };
+    },
+    onHash: function () {
+      this.parseHash();
+      this.applyQuery();
+      this.render();
+      document.getElementById('view').scrollTop = 0;
+    },
+    go: function (hash) {
+      if (location.hash === hash) { this.parseHash(); this.render(); return; }
+      location.hash = hash;
+    },
+    applyQuery: function () {
+      var q = this.state.route.query, n = this.state.route.name;
+      if (n === 'customers') {
+        if (q.status) this.state.ui.customer.status = q.status;
+        if (q.level) this.state.ui.customer.level = q.level;
+        if (q.kw != null) this.state.ui.customer.kw = q.kw;
+        this.state.ui.customer.page = 1;
+      }
+      if (n === 'projects') {
+        if (q.stage) this.state.ui.project.stage = q.stage;
+        if (q.kw != null) this.state.ui.project.kw = q.kw;
+        this.state.ui.project.page = 1;
+      }
+      if (n === 'foreseeables' && q.kw != null) {
+        this.state.ui.foresight.kw = q.kw;
+        this.state.ui.foresight.page = 1;
+      }
+    },
+
+    /* ---------------- 渲染外壳 ---------------- */
+    render: function () {
+      var me = this.me();
+      var loginEl = document.getElementById('login');
+      var shellEl = document.getElementById('shell');
+      if (!me) {
+        loginEl.hidden = false;
+        shellEl.hidden = true;
+        this.renderLogin(loginEl);
+        return;
+      }
+      loginEl.hidden = true;
+      shellEl.hidden = false;
+
+      this.guard();
+      this.renderRail();
+      this.renderTopbar();
+
+      var view = document.getElementById('view');
+      var route = this.state.route.name;
+      var page;
+      switch (route) {
+        case 'customers': page = Pages.customers(); break;
+        case 'projects': page = Pages.projects(); break;
+        case 'foreseeables': page = Pages.foreseeables(); break;
+        case 'settings-roles': page = Pages.settingsRoles(); break;
+        case 'settings-users': page = Pages.settingsUsers(); break;
+        default: page = Pages.dashboard();
+      }
+      view.innerHTML = page.html;
+      if (page.mount) page.mount(view);
+    },
+    refresh: function () {
+      this.render();
+    },
+    guard: function () {
+      var map = {
+        dashboard: 'menu.dashboard',
+        customers: 'menu.customer',
+        projects: 'menu.project',
+        foreseeables: 'menu.foresight',
+        'settings-roles': 'setting.role.edit',
+        'settings-users': 'user.view'
+      };
+      var route = this.state.route.name;
+      var need = map[route];
+      var blocked = false;
+      if (route.indexOf('settings') === 0 && !this.can('menu.setting')) blocked = true;
+      if (need && !this.can(need)) blocked = true;
+      if (!blocked) return true;
+      this.state.route = { name: 'dashboard', query: {} };
+      if (location.hash !== '#/dashboard') location.hash = '#/dashboard';
+      UI.toast('当前身份无该模块访问权限，已回到驾驶舱', 'err');
+      return false;
+    },
+
+    renderRail: function () {
+      var self = this;
+      var me = this.me();
+      var custN = this.customers().length;
+      var projN = this.projects().filter(function (p) { return ['已结项', '已丢单'].indexOf(p.stage) < 0; }).length;
+      var foreN = this.foreseeables().filter(function (p) { return p.status === '跟进中'; }).length;
+      var r = this.state.route.name;
+      var canProj = this.can('menu.project');
+      var canFore = this.can('menu.foresight');
+
+      function item(name, label, iconName, count, active, hash) {
+        return '<div class="nav-item ' + (active ? 'active' : '') + '" data-go="' + hash + '">' +
+          I(iconName, 'ico') + '<span>' + label + '</span>' +
+          (count != null ? '<span class="count">' + count + '</span>' : '') + '</div>';
+      }
+
+      var html = '<div class="brand"><div class="brand-mark"><div class="brand-glyph">启</div>' +
+        '<div><div class="brand-name">启程 CRM</div><div class="brand-sub">Customer &amp; Project OS</div></div></div></div>';
+
+      html += '<nav class="nav">';
+      html += '<div class="nav-group"><div class="nav-label">工作台</div>';
+      if (this.can('menu.dashboard')) html += item('dashboard', '首页驾驶舱', 'dashboard', null, r === 'dashboard', '#/dashboard');
+      html += '</div>';
+
+      html += '<div class="nav-group"><div class="nav-label">业务</div>';
+      if (this.can('menu.customer')) html += item('customers', '客户管理', 'users', custN, r === 'customers', '#/customers');
+      if (canProj || canFore) {
+        html += '<div class="nav-item" style="pointer-events:none;color:#7c818a;font-family:var(--font-mono);font-size:9.5px;letter-spacing:.14em;padding-top:12px;padding-bottom:4px;text-transform:uppercase">项目管理</div>';
+        html += '<div class="nav-sub">';
+        if (canProj) html += item('projects', '项目', 'briefcase', projN, r === 'projects', '#/projects');
+        if (canFore) html += item('foreseeables', '可预见项目', 'spark', foreN, r === 'foreseeables', '#/foreseeables');
+        html += '</div>';
+      }
+      html += '</div>';
+
+      if (this.can('menu.setting')) {
+        html += '<div class="nav-group"><div class="nav-label">系统设置</div>';
+        if (this.can('setting.role.edit')) html += item('settings-roles', '权限与角色', 'shield', null, r === 'settings-roles', '#/settings/roles');
+        if (this.can('user.view')) html += item('settings-users', '账号与团队', 'settings', null, r === 'settings-users', '#/settings/users');
+        html += '</div>';
+      }
+      html += '</nav>';
+
+      var role = this.roleDef();
+      html += '<div class="rail-foot">' +
+        '<div class="scope-chip">' + I('lock') + '<b>' + role.name + '</b>· ' + this.scopeLabel() + '</div>' +
+        '<div class="rail-note">' + esc(role.alias) + '｜' + esc(me.name) + '<br/>菜单、按钮、数据三层同时受权限控制</div>' +
+        '</div>';
+
+      var rail = document.getElementById('rail');
+      rail.innerHTML = html;
+      rail.querySelectorAll('[data-go]').forEach(function (n) {
+        n.addEventListener('click', function () { self.go(n.getAttribute('data-go')); });
+      });
+    },
+
+    renderTopbar: function () {
+      var self = this;
+      var me = this.me();
+      var role = this.roleDef();
+      var titles = {
+        dashboard: '首页驾驶舱', customers: '客户管理', projects: '项目管理',
+        foreseeables: '可预见项目', 'settings-roles': '权限与角色', 'settings-users': '账号与团队'
+      };
+      var title = titles[this.state.route.name] || '首页驾驶舱';
+
+      var html = '<div class="crumb"><span>启程 CRM</span><span class="sep">/</span><b>' + title + '</b></div>';
+      html += '<div class="top-search">' + I('search', '') +
+        '<input id="globalSearch" placeholder="搜索客户 / 项目名称" value="" />' +
+        '<span class="kbd">↵</span></div>';
+      html += '<button class="icon-btn" id="bellBtn" title="待办提醒">' + I('bell') + '<i class="dot-badge"></i></button>';
+      html += '<div class="who" id="whoBtn">' +
+        '<div class="avatar">' + esc(me.name.slice(0, 1)) + '</div>' +
+        '<div class="who-meta"><div class="who-name">' + esc(me.name) + '</div><div class="who-role">' + role.name + '</div></div>' +
+        '<span style="color:var(--muted-2);display:flex">' + I('down', 'ico') + '</span>' +
+        '</div>';
+
+      var bar = document.getElementById('topbar');
+      bar.innerHTML = html;
+
+      bar.querySelector('#globalSearch').addEventListener('keydown', function (e) {
+        if (e.key === 'Enter') {
+          var v = this.value.trim();
+          if (!v) return;
+          if (self.can('menu.customer')) {
+            self.state.ui.customer = { kw: v, level: 'all', status: 'all', owner: 'all', page: 1 };
+            self.go('#/customers?kw=' + encodeURIComponent(v));
+          }
+        }
+      });
+      bar.querySelector('#bellBtn').addEventListener('click', function () {
+        var overdue = self.todoList().filter(function (x) { return x.diff < 0; }).length;
+        UI.toast(overdue ? '有 ' + overdue + ' 位客户跟进已逾期' : '暂无逾期跟进', overdue ? 'err' : 'ok');
+      });
+      bar.querySelector('#whoBtn').addEventListener('click', function (e) {
+        e.stopPropagation();
+        self.openWhoMenu(this);
+      });
+    },
+
+    openWhoMenu: function (anchor) {
+      var self = this;
+      var me = this.me();
+      var role = this.roleDef();
+      var old = document.querySelector('.menu-pop');
+      if (old) { old.remove(); return; }
+
+      var demo = ['u1', 'u2', 'u3', 'u5'].map(function (id) {
+        var u = DB.user(id);
+        var rd = DB.ROLES.filter(function (r) { return r.id === u.role; })[0];
+        return '<div class="menu-item" data-switch="' + u.id + '">' +
+          '<b style="font-size:12px;width:32px">' + esc(u.name) + '</b>' +
+          '<span class="muted" style="font-size:11px">' + rd.name + '</span>' +
+          (u.id === me.id ? '<span class="badge accent" style="margin-left:auto">当前</span>' : '') +
+          '</div>';
+      }).join('');
+
+      var pop = document.createElement('div');
+      pop.className = 'menu-pop';
+      pop.innerHTML =
+        '<div class="menu-head"><b>' + esc(me.name) + '</b><span>' + role.name + ' · ' + this.scopeLabel() + ' · ' + esc(DB.team(me.team).name) + '</span></div>' +
+        '<div class="menu-title">切换演示身份</div>' + demo +
+        '<div class="menu-sep"></div>' +
+        '<div class="menu-item" data-act="reset">' + I('refresh') + '重置演示数据</div>' +
+        '<div class="menu-sep"></div>' +
+        '<div class="menu-item danger" data-act="logout">' + I('logout') + '退出登录</div>';
+      document.getElementById('topbar').appendChild(pop);
+
+      pop.querySelectorAll('[data-switch]').forEach(function (n) {
+        n.addEventListener('click', function () {
+          self.login(n.getAttribute('data-switch'));
+          pop.remove();
+        });
+      });
+      pop.querySelector('[data-act="reset"]').addEventListener('click', function () {
+        UI.confirm({
+          title: '重置演示数据',
+          desc: '将清空本地产生的所有修改，恢复到内置示例数据，操作不可撤销。',
+          okText: '确认重置', danger: true,
+          onOk: function () { DB.reset(); self.state.ui.customer.page = 1; self.render(); UI.toast('演示数据已重置', 'ok'); }
+        });
+        pop.remove();
+      });
+      pop.querySelector('[data-act="logout"]').addEventListener('click', function () {
+        self.logout(); pop.remove();
+      });
+      setTimeout(function () {
+        document.addEventListener('click', function close() {
+          pop.remove();
+          document.removeEventListener('click', close);
+        });
+      }, 0);
+    },
+
+    /* ---------------- 登录 ---------------- */
+    renderLogin: function (el) {
+      var self = this;
+      var demoUsers = [
+        { id: 'u1', tag: 'a', label: '设置权限', hint: '全部数据 · 账号与权限配置 · 可删除' },
+        { id: 'u2', tag: 'b', label: '管理权限', hint: '本团队数据 · 转移客户 · 不可进设置' },
+        { id: 'u3', tag: 'c', label: '销售权限', hint: '仅本人数据 · 写跟进、建项目' }
+      ];
+      var cards = demoUsers.map(function (d) {
+        var u = DB.user(d.id);
+        return '<button class="role-card" data-login="' + d.id + '">' +
+          '<span class="rc-ico ' + d.tag + '">' + u.name.slice(0, 1) + '</span>' +
+          '<span style="min-width:0"><span class="rc-t">' + u.name + ' <span class="badge mono">' + d.label + '</span></span>' +
+          '<span class="rc-d">' + DB.team(u.team).name + ' · ' + d.hint + '</span></span>' +
+          '<span class="rc-go">→</span></button>';
+      }).join('');
+
+      el.innerHTML =
+        '<div class="login-left">' +
+          '<div class="login-logo"><div class="brand-glyph">启</div><div><div class="n">启程 CRM</div><div class="s">CUSTOMER &amp; PROJECT OS</div></div></div>' +
+          '<div class="login-hero">' +
+            '<div class="eyebrow">销售 · 客户 · 项目 一体化</div>' +
+            '<h1>把客户跟到底，<br/>把项目<em>管到签约</em>。</h1>' +
+            '<p>客户资产、商机线索、正式项目三条主线打通：从线索跟进到可预见项目，再到立项签约，驾驶舱一屏看清团队与个人进度。</p>' +
+            '<div class="login-meta">' +
+              '<div class="m"><div class="k">20</div><div class="l">示例客户</div></div>' +
+              '<div class="m"><div class="k">12</div><div class="l">示例项目</div></div>' +
+              '<div class="m"><div class="k">3</div><div class="l">权限层级</div></div>' +
+              '<div class="m"><div class="k">3</div><div class="l">数据范围</div></div>' +
+            '</div>' +
+          '</div>' +
+        '</div>' +
+        '<div class="login-right"><div class="login-panel">' +
+          '<h2>选择演示身份进入</h2>' +
+          '<div class="lead">不同身份对应不同权限与数据范围，进入后可在右上角随时切换。</div>' +
+          '<div class="role-pick">' + cards + '</div>' +
+          '<div class="login-foot">原型演示环境 · 数据均为虚构示例，手机号已脱敏。<br/>后续接入项目管理表字段与真实登录时，此页替换为账号密码登录。</div>' +
+        '</div></div>';
+
+      el.querySelectorAll('[data-login]').forEach(function (n) {
+        n.addEventListener('click', function () { self.login(n.getAttribute('data-login')); });
+      });
+    },
+
+    login: function (userId) {
+      this.state.session = { userId: userId };
+      try { localStorage.setItem(SESSION_KEY, userId); } catch (e) { /* ignore */ }
+      var me = DB.user(userId);
+      UI.toast('已进入：' + me.name + '（' + DB.ROLES.filter(function (r) { return r.id === me.role; })[0].name + '）', 'ok');
+      this.go('#/dashboard');
+      this.render();
+    },
+    logout: function () {
+      this.state.session = null;
+      try { localStorage.removeItem(SESSION_KEY); } catch (e) { /* ignore */ }
+      this.render();
+    },
+
+    /* ---------------- 驾驶舱取数 ---------------- */
+    todoList: function () {
+      var self = this;
+      return this.customers()
+        .filter(function (c) { return c.nextFollow && c.status !== '已流失'; })
+        .map(function (c) {
+          return { c: c, diff: UI.diffDays(c.nextFollow) };
+        })
+        .filter(function (x) { return x.diff <= 7; })
+        .sort(function (a, b) { return a.diff - b.diff; });
+    },
+    signedProjects: function () {
+      return this.projects().filter(function (p) { return ['签约', '交付中', '已结项'].indexOf(p.stage) > -1; });
+    },
+
+    /* ---------------- 客户动作 ---------------- */
+    openCustomer: function (id) {
+      var self = this;
+      var c = DB.customer(id);
+      if (!c) return;
+      if (!this.inScope(c.owner)) { UI.toast('该客户不在你的数据范围内', 'err'); return; }
+
+      var projects = this.projects().filter(function (p) { return p.customerId === id; });
+      var fores = this.foreseeables().filter(function (p) { return p.customerId === id; });
+      var follows = DB.data.follows.filter(function (f) { return f.customerId === id; })
+        .sort(function (a, b) { return a.at < b.at ? 1 : -1; });
+
+      var timeline = follows.length ? follows.map(function (f) {
+        return '<div class="tl-item ' + (UI.diffDays(f.nextAt) != null && UI.diffDays(f.nextAt) <= 3 ? 'hot' : '') + '">' +
+          '<div class="tl-hd"><b>' + esc(f.type) + '跟进</b><time>' + UI.fmtDate(f.at) + '</time>' +
+          '<span class="badge ghost">' + esc(DB.user(f.by).name) + '</span></div>' +
+          '<div class="tl-body">' + esc(f.content) + '</div>' +
+          (f.next ? '<div class="tl-plan">下一步：' + esc(f.next) + (f.nextAt ? '（' + UI.dueLabel(f.nextAt) + '）' : '') + '</div>' : '') +
+          '</div>';
+      }).join('') : '<div class="muted" style="font-size:12px">暂无跟进记录</div>';
+
+      var projHtml = projects.length ? projects.map(function (p) {
+        return '<div class="todo-item" data-proj="' + p.id + '">' +
+          '<span class="todo-mark ' + (p.stage === '签约' ? 'today' : '') + '"></span>' +
+          '<div class="todo-body"><div class="todo-title"><b>' + esc(p.name) + '</b>' + UI.stageBadge(p.stage) + '</div>' +
+          '<div class="todo-sub"><span class="mono">' + p.code + '</span><span>' + UI.money(p.amount) + '</span><span>预计签约 ' + UI.fmtDate(p.expectSign) + '</span></div></div></div>';
+      }).join('') : '<div class="muted" style="font-size:12px">暂无关联项目</div>';
+
+      var foreHtml = fores.length ? fores.map(function (p) {
+        return '<div class="todo-item" data-fore="' + p.id + '">' +
+          '<span class="todo-mark"></span><div class="todo-body"><div class="todo-title"><b>' + esc(p.name) + '</b>' + UI.confBadge(p.confidence) + '</div>' +
+          '<div class="todo-sub"><span class="mono">' + p.code + '</span><span>' + UI.money(p.amount) + '</span><span>' + esc(p.status) + '</span></div></div></div>';
+      }).join('') : '<div class="muted" style="font-size:12px">暂无可预见项目</div>';
+
+      var footer = '<button class="btn" data-act="close">关闭</button>' +
+        (this.can('follow.create') ? '<button class="btn" data-act="follow">' + I('plus') + '添加跟进</button>' : '') +
+        (this.can('customer.edit') ? '<button class="btn primary" data-act="edit">' + I('edit') + '编辑客户</button>' : '');
+
+      UI.drawer({
+        eyebrow: '客户档案 · CUSTOMER',
+        title: esc(c.name),
+        sub: esc(c.industry) + ' · ' + esc(c.region) + ' · 负责人 ' + esc(DB.user(c.owner).name),
+        width: 620,
+        body:
+          '<div class="row" style="flex-wrap:wrap;gap:6px;margin-bottom:16px">' + UI.levelBadge(c.level) + UI.statusBadge(c.status) +
+            (c.tags || []).map(function (t) { return '<span class="badge ghost">' + esc(t) + '</span>'; }).join('') + '</div>' +
+          '<div class="card"><div class="card-bd">' +
+            '<div class="info-grid">' +
+              info('客户简称', c.short || '—') + info('行业', c.industry) +
+              info('来源', c.source) + info('地区', c.region) +
+              info('负责人', DB.user(c.owner).name + '（' + DB.team(c.team).name + '）') + info('累计签约', UI.money(c.amount)) +
+              info('最近跟进', UI.fmtDate(c.lastFollow)) + info('下次跟进', c.nextFollow ? UI.fmtDate(c.nextFollow) + ' · ' + UI.dueLabel(c.nextFollow) : '未安排') +
+              info('创建时间', UI.fmtDate(c.createdAt)) + info('联系人', (c.contact || '—') + ' ' + (c.title || '')) +
+              info('联系电话', '<span class="mono">' + esc(c.phone || '—') + '</span>') + info('客户编号', '<span class="mono">' + c.id.toUpperCase() + '</span>') +
+            '</div>' +
+            (c.remark ? '<div class="mt-16" style="font-size:12px;color:var(--ink-3);line-height:1.75;border-top:1px dashed var(--line);padding-top:12px">' + esc(c.remark) + '</div>' : '') +
+          '</div></div>' +
+          '<div class="card mt-16"><div class="card-hd"><h3>关联项目</h3><span class="sub">' + projects.length + ' 个</span></div><div class="card-bd" style="padding:8px 20px">' + projHtml + '</div></div>' +
+          '<div class="card mt-16"><div class="card-hd"><h3>可预见项目</h3><span class="sub">' + fores.length + ' 个</span></div><div class="card-bd" style="padding:8px 20px">' + foreHtml + '</div></div>' +
+          '<div class="card mt-16"><div class="card-hd"><h3>跟进记录</h3><span class="sub">' + follows.length + ' 条</span></div><div class="card-bd"><div class="timeline">' + timeline + '</div></div></div>',
+        footer: footer,
+        onMount: function (wrap) {
+          wrap.querySelectorAll('[data-act="close"]').forEach(function (n) { n.addEventListener('click', UI.closeDrawer); });
+          var fb = wrap.querySelector('[data-act="follow"]');
+          if (fb) fb.addEventListener('click', function () { self.followForm(id); });
+          var eb = wrap.querySelector('[data-act="edit"]');
+          if (eb) eb.addEventListener('click', function () { self.customerForm(id); });
+          wrap.querySelectorAll('[data-proj]').forEach(function (n) {
+            n.addEventListener('click', function () { UI.closeDrawer(); self.openProject(n.getAttribute('data-proj')); });
+          });
+          wrap.querySelectorAll('[data-fore]').forEach(function (n) {
+            n.addEventListener('click', function () { UI.closeDrawer(); self.openForesight(n.getAttribute('data-fore')); });
+          });
+        }
+      });
+    },
+
+    customerForm: function (id) {
+      var self = this;
+      var c = id ? DB.customer(id) : null;
+      var owners = this.teamUsers().filter(function (u) { return u.role !== 'admin'; });
+      if (!owners.length) owners = [this.me()];
+      var ownerOpts = owners.map(function (u) {
+        return '<option value="' + u.id + '"' + (c && c.owner === u.id ? ' selected' : (!c && u.id === self.me().id ? ' selected' : '')) + '>' + esc(u.name) + ' · ' + esc(DB.team(u.team).name) + '</option>';
+      }).join('');
+      var levels = ['A', 'B', 'C'].map(function (l) { return '<option' + (c && c.level === l ? ' selected' : '') + '>' + l + '</option>'; }).join('');
+      var statuses = ['潜在', '跟进中', '已成交', '已流失'].map(function (s) { return '<option' + (c && c.status === s ? ' selected' : '') + '>' + s + '</option>'; }).join('');
+      var sources = DB.SOURCES.slice(0, 6).map(function (s) { return '<option' + (c && c.source === s ? ' selected' : '') + '>' + s + '</option>'; }).join('');
+
+      UI.modal({
+        title: c ? '编辑客户' : '新建客户',
+        sub: c ? '客户编号 ' + c.id.toUpperCase() + ' · 修改后立即生效' : '客户是 CRM 的核心资产，负责人决定数据归属与可见范围',
+        width: 700,
+        body:
+          '<div class="grid cols-2">' +
+            field('客户全称 *', '<input class="input" name="name" value="' + esc(c ? c.name : '') + '" placeholder="如：杭州某某科技有限公司" />') +
+            field('客户简称', '<input class="input" name="short" value="' + esc(c ? c.short : '') + '" placeholder="用于表格展示" />') +
+            field('行业', '<input class="input" name="industry" value="' + esc(c ? c.industry : '') + '" placeholder="如：高端制造" />') +
+            field('地区', '<input class="input" name="region" value="' + esc(c ? c.region : '') + '" placeholder="城市" />') +
+            field('客户级别', '<select class="select" name="level">' + levels + '</select>') +
+            field('客户状态', '<select class="select" name="status">' + statuses + '</select>') +
+            field('客户来源', '<select class="select" name="source">' + sources + '</select>') +
+            field('负责人', '<select class="select" name="owner">' + ownerOpts + '</select>') +
+            field('联系人', '<input class="input" name="contact" value="' + esc(c ? c.contact : '') + '" />') +
+            field('联系人职务', '<input class="input" name="title" value="' + esc(c ? c.title : '') + '" />') +
+            field('联系电话', '<input class="input" name="phone" value="' + esc(c ? c.phone : '') + '" placeholder="建议脱敏，如 138****0000" />') +
+            field('累计签约金额（万）', '<input class="input" name="amount" type="number" min="0" step="1" value="' + (c ? c.amount : 0) + '" />') +
+            field('下次跟进日期', '<input class="input" name="nextFollow" type="date" value="' + (c && c.nextFollow ? c.nextFollow : '') + '" />') +
+            '<div style="grid-column:1/-1">' + field('备注', '<textarea class="textarea" name="remark" placeholder="关键背景、决策链、风险点">' + esc(c ? c.remark : '') + '</textarea>') + '</div>' +
+          '</div>' +
+          '<div class="notice mt-16">' + I('shield') + '<span>数据归属由「负责人」决定：销售仅见本人客户，管理者可见本团队，设置权限可见全部。</span></div>',
+        footer: '<button class="btn" data-cancel>取消</button><button class="btn primary" data-save>保存</button>',
+        onMount: function (el) {
+          el.querySelector('[data-cancel]').addEventListener('click', UI.closeModal);
+          el.querySelector('[data-save]').addEventListener('click', function () {
+            var f = {};
+            el.querySelectorAll('[name]').forEach(function (n) { f[n.name] = n.value.trim(); });
+            if (!f.name) { UI.toast('请填写客户全称', 'err'); return; }
+            var owner = f.owner || self.me().id;
+            var payload = {
+              name: f.name, short: f.short || f.name.slice(0, 4), industry: f.industry || '未分类',
+              level: f.level, status: f.status, source: f.source, region: f.region || '—',
+              owner: owner, team: DB.user(owner).team, contact: f.contact, title: f.title,
+              phone: f.phone, amount: Number(f.amount) || 0, remark: f.remark,
+              nextFollow: f.nextFollow || null
+            };
+            if (c) {
+              Object.assign(c, payload);
+            } else {
+              payload.id = DB.uid('c');
+              payload.createdAt = UI.todayISO();
+              payload.lastFollow = null;
+              payload.tags = ['新建'];
+              DB.data.customers.unshift(payload);
+            }
+            DB.save();
+            UI.closeModal();
+            UI.toast(c ? '客户已更新' : '客户已创建', 'ok');
+            self.render();
+            if (c) self.openCustomer(c.id);
+          });
+        }
+      });
+    },
+
+    followForm: function (customerId) {
+      var self = this;
+      var c = DB.customer(customerId);
+      UI.modal({
+        title: '添加跟进记录',
+        sub: c ? c.name : '',
+        width: 560,
+        body:
+          '<div class="grid cols-2">' +
+            field('跟进方式', '<select class="select" name="type"><option>电话</option><option>拜访</option><option>微信</option><option>邮件</option><option>会议</option></select>') +
+            field('跟进日期', '<input class="input" type="date" name="at" value="' + UI.todayISO() + '" />') +
+            '<div style="grid-column:1/-1">' + field('跟进内容 *', '<textarea class="textarea" name="content" placeholder="沟通要点、客户反馈、关键结论"></textarea>') + '</div>' +
+            '<div style="grid-column:1/-1">' + field('下一步计划', '<input class="input" name="next" placeholder="如：提交报价方案" />') + '</div>' +
+            field('下次跟进日期', '<input class="input" type="date" name="nextAt" />') +
+          '</div>',
+        footer: '<button class="btn" data-cancel>取消</button><button class="btn primary" data-save>保存跟进</button>',
+        onMount: function (el) {
+          el.querySelector('[data-cancel]').addEventListener('click', UI.closeModal);
+          el.querySelector('[data-save]').addEventListener('click', function () {
+            var f = {};
+            el.querySelectorAll('[name]').forEach(function (n) { f[n.name] = n.value.trim(); });
+            if (!f.content) { UI.toast('请填写跟进内容', 'err'); return; }
+            DB.data.follows.unshift({
+              id: DB.uid('f'), customerId: customerId, type: f.type || '电话',
+              by: self.me().id, at: f.at || UI.todayISO(), content: f.content,
+              next: f.next || null, nextAt: f.nextAt || null
+            });
+            if (c) {
+              c.lastFollow = f.at || UI.todayISO();
+              if (f.nextAt) c.nextFollow = f.nextAt;
+            }
+            DB.save();
+            UI.closeModal();
+            UI.toast('跟进记录已保存', 'ok');
+            self.render();
+            self.openCustomer(customerId);
+          });
+        }
+      });
+    },
+
+    transferCustomer: function (id) {
+      var self = this;
+      var c = DB.customer(id);
+      var opts = this.teamUsers().filter(function (u) { return u.id !== c.owner && u.role !== 'admin'; })
+        .map(function (u) { return '<option value="' + u.id + '">' + esc(u.name) + ' · ' + esc(DB.team(u.team).name) + '</option>'; }).join('');
+      UI.modal({
+        title: '转移客户负责人',
+        sub: '客户及其跟进记录将一并转移，操作后原负责人不再可见',
+        width: 460,
+        body: '<div class="field"><label>接收人</label><select class="select" name="owner">' + opts + '</select></div>' +
+          '<div class="notice mt-16">' + I('warn') + '<span>转移权限仅「设置权限 / 管理权限」拥有，且在各自数据范围内生效。</span></div>',
+        footer: '<button class="btn" data-cancel>取消</button><button class="btn primary" data-save>确认转移</button>',
+        onMount: function (el) {
+          el.querySelector('[data-cancel]').addEventListener('click', UI.closeModal);
+          el.querySelector('[data-save]').addEventListener('click', function () {
+            var v = el.querySelector('[name="owner"]').value;
+            if (!v) { UI.toast('暂无可选接收人', 'err'); return; }
+            c.owner = v;
+            c.team = DB.user(v).team;
+            DB.save();
+            UI.closeModal();
+            UI.closeDrawer();
+            self.render();
+            UI.toast('已转移给 ' + DB.user(v).name, 'ok');
+          });
+        }
+      });
+    },
+
+    deleteCustomer: function (id) {
+      var self = this;
+      var c = DB.customer(id);
+      UI.confirm({
+        title: '删除客户',
+        desc: '将删除「' + c.name + '」及其跟进记录。关联项目会保留，但客户信息不可恢复。',
+        okText: '确认删除', danger: true,
+        onOk: function () {
+          DB.data.customers = DB.data.customers.filter(function (x) { return x.id !== id; });
+          DB.data.follows = DB.data.follows.filter(function (f) { return f.customerId !== id; });
+          DB.save();
+          UI.closeDrawer();
+          self.render();
+          UI.toast('客户已删除', 'ok');
+        }
+      });
+    },
+
+    exportCustomers: function () {
+      var rows = [['客户名称', '行业', '级别', '状态', '来源', '地区', '负责人', '累计签约(万)', '最近跟进', '下次跟进']];
+      this.customers().forEach(function (c) {
+        rows.push([c.name, c.industry, c.level, c.status, c.source, c.region, DB.user(c.owner).name, c.amount, c.lastFollow || '', c.nextFollow || '']);
+      });
+      var csv = '\ufeff' + rows.map(function (r) {
+        return r.map(function (v) { return '"' + String(v).replace(/"/g, '""') + '"'; }).join(',');
+      }).join('\n');
+      var a = document.createElement('a');
+      a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
+      a.download = '客户清单_' + UI.todayISO() + '.csv';
+      a.click();
+      URL.revokeObjectURL(a.href);
+      UI.toast('已导出 ' + (rows.length - 1) + ' 条客户（脱敏数据）', 'ok');
+    },
+
+    /* ---------------- 项目动作 ---------------- */
+    openProject: function (id) {
+      var self = this;
+      var p = DB.project(id);
+      if (!p) return;
+      if (!this.inScope(p.owner)) { UI.toast('该项目不在你的数据范围内', 'err'); return; }
+      var c = DB.customer(p.customerId);
+      var stages = DB.STAGES;
+      var idx = stages.indexOf(p.stage);
+      var steps = stages.slice(0, 7).map(function (s, i) {
+        var cls = i < idx ? 'done' : (i === idx ? 'now' : '');
+        return '<span class="step ' + cls + '"><i>' + (i < idx ? '✓' : i + 1) + '</i>' + s + '</span>' +
+          (i < 6 ? '<span class="step-line"></span>' : '');
+      }).join('');
+
+      var fromFore = p.from ? DB.foresight(p.from) : null;
+
+      var footer = '<button class="btn" data-close>关闭</button>' +
+        (this.can('project.stage') && p.stage !== '已结项' && p.stage !== '已丢单' ? '<button class="btn accent" data-stage>推进阶段</button>' : '') +
+        (this.can('project.edit') ? '<button class="btn primary" data-edit>编辑项目</button>' : '');
+
+      UI.drawer({
+        eyebrow: '项目档案 · PROJECT',
+        title: esc(p.name),
+        sub: '<span class="mono">' + p.code + '</span> · ' + UI.stageBadge(p.stage),
+        width: 600,
+        body:
+          '<div class="steps">' + steps + '</div>' +
+          '<div class="card"><div class="card-bd"><div class="info-grid">' +
+            info('关联客户', c ? esc(c.name) : '客户已删除') +
+            info('项目金额', UI.money(p.amount)) +
+            info('赢单概率', p.probability + '%') +
+            info('加权金额', UI.money(Math.round(p.amount * p.probability / 100))) +
+            info('负责人', DB.user(p.owner).name + '（' + DB.team(p.team).name + '）') +
+            info('项目进度', '<div class="row"><span class="mono" style="width:34px">' + p.progress + '%</span><span class="progress" style="flex:1"><i class="hot" style="width:' + p.progress + '%"></i></span></div>') +
+            info('开始日期', UI.fmtDate(p.startDate)) +
+            info('预计签约', UI.fmtDate(p.expectSign)) +
+            info('来源', fromFore ? '可预见项目 ' + fromFore.code : '直接立项') +
+            info('项目编号', '<span class="mono">' + p.code + '</span>') +
+          '</div>' +
+          (p.remark ? '<div class="mt-16" style="font-size:12px;color:var(--ink-3);line-height:1.75;border-top:1px dashed var(--line);padding-top:12px">' + esc(p.remark) + '</div>' : '') +
+          '</div></div>' +
+          '<div class="notice mt-16">' + I('warn') + '<span>阶段推进只改阶段与概率，不替代合同审批；对外承诺的金额、货期仍需人工确认。</span></div>',
+        footer: footer,
+        onMount: function (wrap) {
+          wrap.querySelectorAll('[data-close]').forEach(function (n) { n.addEventListener('click', UI.closeDrawer); });
+          var eb = wrap.querySelector('[data-edit]');
+          if (eb) eb.addEventListener('click', function () { self.projectForm(id); });
+          var sb = wrap.querySelector('[data-stage]');
+          if (sb) sb.addEventListener('click', function () { self.advanceStage(id); });
+        }
+      });
+    },
+
+    advanceStage: function (id) {
+      var self = this;
+      var p = DB.project(id);
+      var next = DB.STAGES[DB.STAGES.indexOf(p.stage) + 1] || p.stage;
+      var opts = DB.STAGES.filter(function (s) { return s !== p.stage; }).map(function (s) {
+        return '<option value="' + s + '"' + (s === next ? ' selected' : '') + '>' + s + '</option>';
+      }).join('');
+      UI.modal({
+        title: '推进项目阶段',
+        sub: p.name,
+        width: 460,
+        body: '<div class="grid cols-2">' +
+            field('目标阶段', '<select class="select" name="stage">' + opts + '</select>') +
+            field('赢单概率(%)', '<input class="input" type="number" name="prob" min="0" max="100" value="' + p.probability + '" />') +
+            field('项目进度(%)', '<input class="input" type="number" name="progress" min="0" max="100" value="' + p.progress + '" />') +
+            field('备注', '<input class="input" name="remark" placeholder="阶段变更原因" />') +
+          '</div>',
+        footer: '<button class="btn" data-cancel>取消</button><button class="btn primary" data-save>确认推进</button>',
+        onMount: function (el) {
+          el.querySelector('[data-cancel]').addEventListener('click', UI.closeModal);
+          el.querySelector('[data-save]').addEventListener('click', function () {
+            p.stage = el.querySelector('[name="stage"]').value;
+            p.probability = Number(el.querySelector('[name="prob"]').value) || 0;
+            p.progress = Number(el.querySelector('[name="progress"]').value) || 0;
+            var r = el.querySelector('[name="remark"]').value.trim();
+            if (r) p.remark = r;
+            if (p.stage === '签约') { p.probability = 100; p.progress = Math.max(p.progress, 90); }
+            DB.save();
+            UI.closeModal();
+            UI.closeDrawer();
+            self.render();
+            UI.toast('阶段已更新为「' + p.stage + '」', 'ok');
+          });
+        }
+      });
+    },
+
+    projectForm: function (id) {
+      var self = this;
+      var p = id ? DB.project(id) : null;
+      var custs = this.customers();
+      var owners = this.teamUsers().filter(function (u) { return u.role !== 'admin'; });
+      if (!owners.length) owners = [this.me()];
+
+      var custOpts = custs.map(function (c) {
+        return '<option value="' + c.id + '"' + (p && p.customerId === c.id ? ' selected' : '') + '>' + esc(c.short || c.name) + '</option>';
+      }).join('');
+      var ownerOpts = owners.map(function (u) {
+        return '<option value="' + u.id + '"' + (p ? p.owner === u.id : u.id === self.me().id) + '>' + esc(u.name) + '</option>';
+      }).join('');
+      var stageOpts = DB.STAGES.slice(0, 7).map(function (s) { return '<option' + (p && p.stage === s ? ' selected' : '') + '>' + s + '</option>'; }).join('');
+
+      UI.modal({
+        title: p ? '编辑项目' : '新建项目',
+        sub: p ? p.code : '立项后即进入项目管理台账，驾驶舱同步统计',
+        width: 700,
+        body:
+          '<div class="grid cols-2">' +
+            field('项目名称 *', '<input class="input" name="name" value="' + esc(p ? p.name : '') + '" />') +
+            field('关联客户 *', '<select class="select" name="customerId">' + custOpts + '</select>') +
+            field('项目阶段', '<select class="select" name="stage">' + stageOpts + '</select>') +
+            field('项目金额（万）', '<input class="input" type="number" name="amount" min="0" value="' + (p ? p.amount : 0) + '" />') +
+            field('赢单概率(%)', '<input class="input" type="number" name="probability" min="0" max="100" value="' + (p ? p.probability : 30) + '" />') +
+            field('项目进度(%)', '<input class="input" type="number" name="progress" min="0" max="100" value="' + (p ? p.progress : 10) + '" />') +
+            field('负责人', '<select class="select" name="owner">' + ownerOpts + '</select>') +
+            field('开始日期', '<input class="input" type="date" name="startDate" value="' + (p ? p.startDate : UI.todayISO()) + '" />') +
+            field('预计签约日期', '<input class="input" type="date" name="expectSign" value="' + (p ? p.expectSign : '') + '" />') +
+            '<div style="grid-column:1/-1">' + field('备注', '<textarea class="textarea" name="remark">' + esc(p ? p.remark : '') + '</textarea>') + '</div>' +
+          '</div>',
+        footer: '<button class="btn" data-cancel>取消</button><button class="btn primary" data-save>保存</button>',
+        onMount: function (el) {
+          el.querySelector('[data-cancel]').addEventListener('click', UI.closeModal);
+          el.querySelector('[data-save]').addEventListener('click', function () {
+            var f = {};
+            el.querySelectorAll('[name]').forEach(function (n) { f[n.name] = n.value.trim(); });
+            if (!f.name) { UI.toast('请填写项目名称', 'err'); return; }
+            if (!f.customerId) { UI.toast('请选择关联客户', 'err'); return; }
+            var owner = f.owner || self.me().id;
+            var payload = {
+              name: f.name, customerId: f.customerId, stage: f.stage || '立项',
+              amount: Number(f.amount) || 0, probability: Number(f.probability) || 0,
+              owner: owner, team: DB.user(owner).team,
+              startDate: f.startDate || UI.todayISO(), expectSign: f.expectSign || null,
+              progress: Number(f.progress) || 0, remark: f.remark
+            };
+            if (p) {
+              Object.assign(p, payload);
+            } else {
+              payload.id = DB.uid('j');
+              payload.code = 'PJ-' + (2600 + DB.data.projects.length + 1);
+              payload.from = null;
+              DB.data.projects.unshift(payload);
+            }
+            DB.save();
+            UI.closeModal();
+            self.render();
+            UI.toast(p ? '项目已更新' : '项目已创建', 'ok');
+            if (p) self.openProject(p.id);
+          });
+        }
+      });
+    },
+
+    deleteProject: function (id) {
+      var self = this;
+      var p = DB.project(id);
+      UI.confirm({
+        title: '删除项目', desc: '确认删除「' + p.name + '」？删除后驾驶舱统计与客户关联项目同步移除。',
+        okText: '确认删除', danger: true,
+        onOk: function () {
+          DB.data.projects = DB.data.projects.filter(function (x) { return x.id !== id; });
+          DB.save();
+          UI.closeDrawer();
+          self.render();
+          UI.toast('项目已删除', 'ok');
+        }
+      });
+    },
+
+    /* ---------------- 可预见项目动作 ---------------- */
+    openForesight: function (id) {
+      var self = this;
+      var p = DB.foresight(id);
+      if (!p) return;
+      if (!this.inScope(p.owner)) { UI.toast('该项目不在你的数据范围内', 'err'); return; }
+      var c = DB.customer(p.customerId);
+      var linked = DB.data.projects.filter(function (j) { return j.from === id; });
+
+      var footer = '<button class="btn" data-close>关闭</button>' +
+        (this.can('foresight.edit') ? '<button class="btn" data-edit>编辑</button>' : '') +
+        (this.can('foresight.convert') && p.status === '跟进中' ? '<button class="btn accent" data-convert>转为正式项目</button>' : '');
+
+      UI.drawer({
+        eyebrow: '可预见项目 · FORESEEABLE',
+        title: esc(p.name),
+        sub: '<span class="mono">' + p.code + '</span> · 预计启动 ' + esc(p.expectStart || '未定'),
+        width: 580,
+        body:
+          '<div class="row" style="gap:6px;flex-wrap:wrap;margin-bottom:16px">' + UI.confBadge(p.confidence) +
+            '<span class="badge ' + (p.status === '已转项目' ? 'teal' : p.status === '已放弃' ? 'danger' : 'accent') + '">' + esc(p.status) + '</span>' +
+            '<span class="badge ghost">' + esc(p.source) + '</span></div>' +
+          '<div class="card"><div class="card-bd"><div class="info-grid">' +
+            info('关联客户', c ? esc(c.name) : '客户已删除') +
+            info('预计金额', UI.money(p.amount)) +
+            info('置信度', p.confidence) +
+            info('预计启动', p.expectStart || '未定') +
+            info('负责人', DB.user(p.owner).name + '（' + DB.team(p.team).name + '）') +
+            info('创建时间', UI.fmtDate(p.createdAt)) +
+            info('下一步动作', p.nextAction || '—') +
+            info('已转项目', linked.length ? linked.map(function (j) { return j.code; }).join('、') : '—') +
+          '</div>' +
+          (p.remark ? '<div class="mt-16" style="font-size:12px;color:var(--ink-3);line-height:1.75;border-top:1px dashed var(--line);padding-top:12px">' + esc(p.remark) + '</div>' : '') +
+          '</div></div>' +
+          '<div class="notice mt-16">' + I('warn') + '<span>可预见项目 = 尚未立项但已有明确需求的预期收入，用于提前锁定产能与资源；转入正式项目后才计入项目台账与签约预测。</span></div>',
+        footer: footer,
+        onMount: function (w) {
+          w.querySelectorAll('[data-close]').forEach(function (n) { n.addEventListener('click', UI.closeDrawer); });
+          var eb = w.querySelector('[data-edit]');
+          if (eb) eb.addEventListener('click', function () { self.foresightForm(id); });
+          var cb = w.querySelector('[data-convert]');
+          if (cb) cb.addEventListener('click', function () { self.convertForesight(id); });
+        }
+      });
+    },
+
+    foresightForm: function (id) {
+      var self = this;
+      var p = id ? DB.foresight(id) : null;
+      var custs = this.customers();
+      var owners = this.teamUsers().filter(function (u) { return u.role !== 'admin'; });
+      if (!owners.length) owners = [this.me()];
+      var custOpts = custs.map(function (c) {
+        return '<option value="' + c.id + '"' + (p && p.customerId === c.id ? ' selected' : '') + '>' + esc(c.short || c.name) + '</option>';
+      }).join('');
+      var ownerOpts = owners.map(function (u) {
+        return '<option value="' + u.id + '"' + (p ? p.owner === u.id : u.id === self.me().id) + '>' + esc(u.name) + '</option>';
+      }).join('');
+      var confOpts = DB.CONFIDENCE.map(function (c) { return '<option' + (p && p.confidence === c ? ' selected' : '') + '>' + c + '</option>'; }).join('');
+      var srcOpts = DB.SOURCES.map(function (s) { return '<option' + (p && p.source === s ? ' selected' : '') + '>' + s + '</option>'; }).join('');
+      var statusOpts = ['跟进中', '已转项目', '已放弃'].map(function (s) { return '<option' + (p && p.status === s ? ' selected' : '') + '>' + s + '</option>'; }).join('');
+
+      UI.modal({
+        title: p ? '编辑可预见项目' : '新建可预见项目',
+        sub: '用于登记尚未立项、但已可预见的项目需求与预期收入',
+        width: 700,
+        body:
+          '<div class="grid cols-2">' +
+            field('项目名称 *', '<input class="input" name="name" value="' + esc(p ? p.name : '') + '" />') +
+            field('关联客户 *', '<select class="select" name="customerId">' + custOpts + '</select>') +
+            field('预计金额（万）', '<input class="input" type="number" name="amount" min="0" value="' + (p ? p.amount : 0) + '" />') +
+            field('置信度', '<select class="select" name="confidence">' + confOpts + '</select>') +
+            field('预计启动日期', '<input class="input" type="date" name="expectStart" value="' + (p ? p.expectStart : '') + '" />') +
+            field('负责人', '<select class="select" name="owner">' + ownerOpts + '</select>') +
+            field('来源', '<select class="select" name="source">' + srcOpts + '</select>') +
+            field('状态', '<select class="select" name="status">' + statusOpts + '</select>') +
+            '<div style="grid-column:1/-1">' + field('下一步动作', '<input class="input" name="nextAction" value="' + esc(p ? (p.nextAction || '') : '') + '" placeholder="如：12 月底前完成需求确认" />') + '</div>' +
+            '<div style="grid-column:1/-1">' + field('备注', '<textarea class="textarea" name="remark">' + esc(p ? p.remark : '') + '</textarea>') + '</div>' +
+          '</div>',
+        footer: '<button class="btn" data-cancel>取消</button><button class="btn primary" data-save>保存</button>',
+        onMount: function (el) {
+          el.querySelector('[data-cancel]').addEventListener('click', UI.closeModal);
+          el.querySelector('[data-save]').addEventListener('click', function () {
+            var f = {};
+            el.querySelectorAll('[name]').forEach(function (n) { f[n.name] = n.value.trim(); });
+            if (!f.name) { UI.toast('请填写项目名称', 'err'); return; }
+            if (!f.customerId) { UI.toast('请选择关联客户', 'err'); return; }
+            var owner = f.owner || self.me().id;
+            var payload = {
+              name: f.name, customerId: f.customerId, amount: Number(f.amount) || 0,
+              confidence: f.confidence, expectStart: f.expectStart || '', owner: owner,
+              team: DB.user(owner).team, source: f.source, status: f.status || '跟进中',
+              nextAction: f.nextAction, remark: f.remark
+            };
+            if (p) {
+              Object.assign(p, payload);
+            } else {
+              payload.id = DB.uid('p');
+              payload.code = 'FP-' + (2600 + DB.data.foreseeables.length + 1);
+              payload.createdAt = UI.todayISO();
+              DB.data.foreseeables.unshift(payload);
+            }
+            DB.save();
+            UI.closeModal();
+            self.render();
+            UI.toast(p ? '可预见项目已更新' : '可预见项目已创建', 'ok');
+          });
+        }
+      });
+    },
+
+    convertForesight: function (id) {
+      var self = this;
+      var p = DB.foresight(id);
+      UI.confirm({
+        title: '转为正式项目',
+        desc: '将「' + p.name + '」转为正式项目，金额 ' + UI.money(p.amount) + '，负责人 ' + DB.user(p.owner).name + '。转换后可继续维护项目阶段与签约预测。',
+        okText: '确认转换',
+        onOk: function () {
+          var pid = DB.uid('j');
+          DB.data.projects.unshift({
+            id: pid, code: 'PJ-' + (2600 + DB.data.projects.length + 1), name: p.name,
+            customerId: p.customerId, stage: '立项', amount: p.amount, probability: 30,
+            owner: p.owner, team: p.team, startDate: UI.todayISO(),
+            expectSign: p.expectStart || null, progress: 10, from: p.id,
+            remark: '由可预见项目 ' + p.code + ' 转入。'
+          });
+          p.status = '已转项目';
+          DB.save();
+          UI.closeDrawer();
+          self.render();
+          UI.toast('已转为正式项目', 'ok');
+          self.go('#/projects');
+        }
+      });
+    },
+
+    /* ---------------- 权限设置动作 ---------------- */
+    togglePerm: function (roleId, key, val) {
+      DB.data.roleMatrix[roleId].perms[key] = val;
+      DB.save();
+      this.render();
+      UI.toast('权限已更新：' + DB.ROLES.filter(function (r) { return r.id === roleId; })[0].name, 'ok');
+    },
+    setScope: function (roleId, scope) {
+      DB.data.roleMatrix[roleId].scope = scope;
+      DB.save();
+      this.renderRail();
+      this.render();
+      UI.toast('数据范围已调整为「' + { all: '全部', team: '本团队', self: '仅本人' }[scope] + '」', 'ok');
+    },
+    setUserRole: function (userId, role) {
+      var u = DB.user(userId);
+      u.role = role;
+      DB.save();
+      this.render();
+      UI.toast(u.name + ' 的角色已改为 ' + DB.ROLES.filter(function (r) { return r.id === role; })[0].name, 'ok');
+    }
+  };
+
+  /* 小工具：信息项 */
+  function info(k, v) {
+    return '<div class="info-item"><div class="k">' + k + '</div><div class="v">' + v + '</div></div>';
+  }
+  function field(label, control) {
+    return '<div class="field"><label>' + label + '</label>' + control + '</div>';
+  }
+  var esc = UI.esc;
+
+  App.info = info;
+  App.field = field;
+  window.App = App;
+
+  document.addEventListener('DOMContentLoaded', function () { App.init(); });
+  if (document.readyState !== 'loading') App.init();
+})();

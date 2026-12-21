@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>启程 CRM · 客户与项目协同工作台</title>
+<meta name="theme-color" content="#14161A" />
+<link rel="stylesheet" href="assets/app.css" />
+</head>
+<body>
+  <!-- 登录 -->
+  <div id="login" class="login" hidden></div>
+
+  <!-- 主体 -->
+  <div id="shell" class="shell" hidden>
+    <aside class="rail" id="rail"></aside>
+    <div class="main">
+      <header class="topbar" id="topbar"></header>
+      <main class="view" id="view"></main>
+    </div>
+  </div>
+
+  <!-- 浮层 -->
+  <div id="drawer" class="drawer-wrap" hidden></div>
+  <div id="modal" class="modal-wrap" hidden></div>
+  <div id="toast" class="toast-wrap"></div>
+
+  <script src="assets/data.js"></script>
+  <script src="assets/ui.js"></script>
+  <script src="assets/pages.js"></script>
+  <script src="assets/app.js"></script>
+</body>
+</html>
