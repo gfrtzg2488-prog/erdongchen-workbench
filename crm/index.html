@@ -1,0 +1,74 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>启程 CRM · 客户与项目协同</title>
+<link rel="stylesheet" href="assets/app.css" />
+</head>
+<body>
+
+<!-- ===================== 登录 ===================== -->
+<div id="login" class="login">
+  <div class="login-brand">
+    <div class="brand-mark">启</div>
+    <h1>启程 CRM</h1>
+    <p class="brand-sub">客户与项目协同管理</p>
+    <ul class="brand-list">
+      <li><b>重点客户登记表</b>31 列全量落地，关系网与决策链一屏看清</li>
+      <li><b>项目报备台账</b>A–F 六档类别驱动沟通节奏，超期自动提醒</li>
+      <li><b>三级权限</b>设置 / 管理 / 销售，按团队与本人隔离数据</li>
+    </ul>
+    <div class="brand-foot">演示环境 · 数据均为虚构示例，手机号已脱敏</div>
+  </div>
+  <div class="login-panel">
+    <div class="login-box">
+      <h2>选择演示身份</h2>
+      <p class="login-tip">不同身份看到的菜单、按钮与数据范围不同</p>
+      <div id="loginList" class="login-list"></div>
+      <div class="login-note">本原型为纯前端演示，无需密码；正式环境请接入统一登录。</div>
+    </div>
+  </div>
+</div>
+
+<!-- ===================== 主框架 ===================== -->
+<div id="shell" class="shell" hidden>
+  <aside class="sidebar">
+    <div class="side-logo">
+      <span class="brand-mark sm">启</span>
+      <span class="side-logo-txt"><b>启程 CRM</b><i>客户与项目</i></span>
+    </div>
+    <nav id="nav" class="nav"></nav>
+    <div class="side-foot">
+      <div class="side-user" id="sideUser"></div>
+      <button class="side-exit" data-act="logout">退出登录</button>
+    </div>
+  </aside>
+
+  <div class="main">
+    <header class="topbar">
+      <button class="nav-toggle" data-act="toggleNav" aria-label="展开菜单">☰</button>
+      <div class="crumb" id="crumb"></div>
+      <div class="topbar-right">
+        <div class="global-search">
+          <input id="globalSearch" placeholder="搜索客户 / 项目名称" autocomplete="off" />
+        </div>
+        <button class="btn ghost sm hide-sm" data-act="help">帮助</button>
+        <div class="avatar" id="topUser"></div>
+      </div>
+    </header>
+    <main class="view" id="view"></main>
+  </div>
+</div>
+
+<div class="modal-mask" id="modal" hidden></div>
+<div class="drawer-mask" id="drawerMask" hidden></div>
+<aside class="drawer" id="drawer" hidden></aside>
+<div class="toast-wrap" id="toast"></div>
+
+<script src="assets/data.js"></script>
+<script src="assets/ui.js"></script>
+<script src="assets/pages.js"></script>
+<script src="assets/app.js"></script>
+</body>
+</html>
