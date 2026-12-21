@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>启程 CRM · 客户与项目管理</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="assets/app.css">
+</head>
+<body>
+
+<!-- 登录 -->
+<div class="login" id="login">
+  <div class="login-card">
+    <div class="login-brand">
+      <div class="logo">启</div>
+      <div class="login-title">
+        <h1>启程 CRM</h1>
+        <p>客户管理 · 项目报备 · 驾驶舱</p>
+      </div>
+    </div>
+    <div class="login-sub">选择身份进入（三档权限演示）</div>
+    <div class="login-list" id="loginList"></div>
+    <div class="login-tip">演示数据仅保存在本机浏览器，不会上传</div>
+  </div>
+</div>
+
+<!-- 主框架 -->
+<div class="shell" id="shell" hidden>
+  <aside class="sidebar" id="sidebar">
+    <div class="brand">
+      <span class="brand-mark">启</span>
+      <span class="brand-text">启程 CRM</span>
+    </div>
+    <nav class="nav" id="nav"></nav>
+    <div class="side-user" id="sideUser"></div>
+  </aside>
+
+  <div class="main">
+    <header class="topbar">
+      <button class="nav-toggle" data-act="toggleNav" aria-label="菜单">☰</button>
+      <div class="crumb" id="crumb"></div>
+      <div class="top-right">
+        <div class="search-box">
+          <span class="search-ico">⌕</span>
+          <input id="globalSearch" type="search" placeholder="搜索客户 / 项目名称" autocomplete="off">
+        </div>
+        <button class="btn btn-ghost hide-sm" data-act="help">使用说明</button>
+        <div class="top-user" id="topUser"></div>
+      </div>
+    </header>
+    <main class="view" id="view"></main>
+  </div>
+</div>
+
+<div class="drawer-mask" id="drawerMask" hidden></div>
+<aside class="drawer" id="drawer" hidden></aside>
+<div class="modal-mask" id="modal" hidden></div>
+<div class="toast" id="toast" hidden></div>
+
+<script src="assets/data.js"></script>
+<script src="assets/ui.js"></script>
+<script src="assets/pages.js"></script>
+<script src="assets/app.js"></script>
+</body>
+</html>
