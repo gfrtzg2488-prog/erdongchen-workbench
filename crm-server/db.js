@@ -164,7 +164,14 @@ function load() {
       return;
     }
   } catch (e) {
-    if (process.env.CRM_DEBUG) console.warn('[db] 读取失败，使用种子数据：' + e.message);
+    /* 数据文件损坏时先改名备份，避免被种子数据直接覆盖 */
+    try {
+      if (fs.existsSync(DB_FILE)) {
+        fs.renameSync(DB_FILE, DB_FILE + '.broken-' + Date.now());
+        console.warn('[db] 数据文件损坏，已备份为 ' + path.basename(DB_FILE) + '.broken-*');
+      }
+    } catch (e2) { /* 忽略备份失败 */ }
+    if (process.env.CRM_DEBUG) console.warn('[db] 使用种子数据重建：' + e.message);
   }
   store = buildFromSeed();
   persist();
