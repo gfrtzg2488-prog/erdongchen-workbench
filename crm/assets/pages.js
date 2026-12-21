@@ -45,26 +45,28 @@
     var customers = App.customers();
     var projects = App.projects();
     var fores = App.foreseeables();
-    var active = projects.filter(function (p) { return ['已结项', '已丢单'].indexOf(p.stage) < 0; });
-    var signed = App.signedProjects();
+    var live = projects.filter(function (p) { return ['C', 'D', 'E'].indexOf(p.category) > -1; });
+    var won = projects.filter(function (p) { return ['A', 'B'].indexOf(p.category) > -1; });
     var nowMonth = UI.todayISO().slice(0, 7);
     var monthNew = customers.filter(function (c) { return (c.createdAt || '').slice(0, 7) === nowMonth; });
     var following = customers.filter(function (c) { return c.status === '跟进中'; });
     var todos = App.todoList();
     var overdue = todos.filter(function (t) { return t.diff < 0; });
-    var activeAmount = active.reduce(function (s, p) { return s + p.amount; }, 0);
-    var weighted = active.reduce(function (s, p) { return s + p.amount * p.probability / 100; }, 0);
-    var monthSigned = signed.filter(function (p) { return (p.expectSign || '').slice(0, 7) === nowMonth; });
-    var monthSignedAmount = monthSigned.reduce(function (s, p) { return s + p.amount; }, 0);
-    var signedTotal = signed.reduce(function (s, p) { return s + p.amount; }, 0);
+    var commOver = projects.filter(function (p) { return DB.comm(p).level === 'over'; })
+      .sort(function (a, b) { return DB.comm(b).days - DB.comm(a).days; });
+    var liveAmount = live.reduce(function (s, p) { return s + p.amount; }, 0);
+    var weighted = live.reduce(function (s, p) { return s + p.amount * p.probability / 100; }, 0);
+    var monthWon = won.filter(function (p) { return (p.dealAt || '').slice(0, 7) === nowMonth; });
+    var monthWonAmount = monthWon.reduce(function (s, p) { return s + p.amount; }, 0);
+    var wonTotal = won.reduce(function (s, p) { return s + p.amount; }, 0);
 
     /* ---- KPI ---- */
     var kpis =
       '<div class="kpis">' +
         kpi('客户总数', UI.num(customers.length), '位', '本月新增 ' + monthNew.length + ' 位', '#/customers', 'users', 'd1') +
-        kpi('跟进中客户', UI.num(following.length), '位', (overdue.length ? '<span class="trend-down">●</span> 逾期跟进 ' + overdue.length + ' 位' : '无逾期跟进'), '#/customers?status=' + encodeURIComponent('跟进中'), 'target', 'd2') +
-        kpi('在跟项目金额', UI.num(activeAmount), '万', '加权预测 ' + UI.num(Math.round(weighted)) + ' 万 · ' + active.length + ' 个项目', '#/projects', 'briefcase', 'd3') +
-        kpi('本月签约', UI.num(monthSignedAmount), '万', '累计签约 ' + UI.num(signedTotal) + ' 万', '#/projects?stage=' + encodeURIComponent('签约'), 'money', 'd4') +
+        kpi('沟通超期项目', UI.num(commOver.length), '个', (commOver.length ? '需按类别频次立即跟进' : '全部在节奏内'), '#/projects', 'clock', 'd2') +
+        kpi('在跟项目金额', UI.num(liveAmount), '万', '加权预测 ' + UI.num(Math.round(weighted)) + ' 万 · ' + live.length + ' 个项目', '#/projects', 'briefcase', 'd3') +
+        kpi('本月成交', UI.num(monthWonAmount), '万', '累计成交 + 结单 ' + UI.num(wonTotal) + ' 万', '#/projects', 'money', 'd4') +
       '</div>';
 
     /* ---- 漏斗 ---- */
@@ -74,8 +76,8 @@
       { n: '客户总量', c: customers.length, a: customers.reduce(function (s, c) { return s + (c.amount || 0); }, 0), go: '#/customers' },
       { n: '有效跟进', c: hitFollow, a: customers.filter(function (c) { return c.lastFollow; }).reduce(function (s, c) { return s + (c.amount || 0); }, 0), go: '#/customers' },
       { n: '可预见项目', c: foreLive.length, a: foreLive.reduce(function (s, p) { return s + p.amount; }, 0), go: '#/foreseeables' },
-      { n: '在跟项目', c: active.length, a: activeAmount, go: '#/projects' },
-      { n: '已签约', c: signed.length, a: signedTotal, go: '#/projects?stage=' + encodeURIComponent('签约') }
+      { n: '在跟项目', c: live.length, a: liveAmount, go: '#/projects' },
+      { n: '成交 / 结单', c: won.length, a: wonTotal, go: '#/projects' }
     ];
     var fmax = Math.max.apply(null, funnelRows.map(function (r) { return r.c; })) || 1;
     var funnel = '<div class="funnel">' + funnelRows.map(function (r, i) {
@@ -89,7 +91,7 @@
     }).join('') + '</div>';
 
     /* ---- 待办 ---- */
-    var todoHtml = todos.length ? todos.slice(0, 6).map(function (t) {
+    var custTodoHtml = todos.slice(0, 4).map(function (t) {
       var cls = t.diff < 0 ? 'over' : (t.diff === 0 ? 'today' : '');
       return '<div class="todo-item" data-cust="' + t.c.id + '">' +
         '<span class="todo-mark ' + cls + '"></span>' +
@@ -97,36 +99,48 @@
           '<span class="mono" style="font-size:10.5px;color:' + (t.diff < 0 ? 'var(--danger)' : 'var(--muted)') + '">' + UI.dueLabel(t.c.nextFollow) + '</span></div>' +
         '<div class="todo-sub"><span>' + esc(t.c.industry) + '</span><span>' + esc(t.c.status) + '</span><span>负责人 ' + esc(DB.user(t.c.owner).name) + '</span></div></div>' +
       '</div>';
-    }).join('') : '<div class="muted" style="font-size:12px;padding:16px 0">近 7 天没有待跟进客户</div>';
+    }).join('');
+    var commTodoHtml = commOver.slice(0, 3).map(function (p) {
+      var cs = DB.comm(p);
+      return '<div class="todo-item" data-proj="' + p.id + '">' +
+        '<span class="todo-mark over"></span>' +
+        '<div class="todo-body"><div class="todo-title"><b>' + esc(p.name) + '</b>' +
+          '<span class="mono" style="font-size:10.5px;color:var(--danger)">' + cs.days + ' 天未沟通</span></div>' +
+        '<div class="todo-sub"><span>' + esc(DB.cat(p.category).n) + '</span><span>要求 ' + cs.need + ' 天 1 次</span><span>' + esc(DB.user(p.owner).name) + '</span></div></div></div>';
+    }).join('');
+    var todoHtml = (custTodoHtml || commTodoHtml)
+      ? custTodoHtml + (commTodoHtml ? '<div class="todo-sep">项目沟通超期</div>' + commTodoHtml : '')
+      : '<div class="muted" style="font-size:12px;padding:16px 0">近 7 天没有待跟进客户</div>';
 
-    /* ---- 趋势（近 6 个月签约金额） ---- */
+    /* ---- 趋势（近 6 个月成交金额） ---- */
     var months = [], labels = [], values = [];
     for (var m = 5; m >= 0; m--) {
       var d = new Date(); d.setDate(1); d.setMonth(d.getMonth() - m);
       var key = d.toISOString().slice(0, 7);
       months.push(key); labels.push((d.getMonth() + 1) + '月');
-      values.push(signed.filter(function (p) { return (p.expectSign || '').slice(0, 7) === key; })
+      values.push(won.filter(function (p) { return (p.dealAt || '').slice(0, 7) === key; })
         .reduce(function (s, p) { return s + p.amount; }, 0));
     }
-    var chart = UI.lineChart(labels, [{ name: '签约金额', color: '#c1440e', values: values }], { height: 208 });
+    var chart = UI.lineChart(labels, [{ name: '成交金额', color: '#c1440e', values: values }], { height: 208 });
     var thisMonthVal = values[values.length - 1], lastMonthVal = values[values.length - 2] || 0;
     var delta = lastMonthVal ? Math.round((thisMonthVal - lastMonthVal) / lastMonthVal * 100) : (thisMonthVal ? 100 : 0);
 
-    /* ---- 阶段分布 ---- */
-    var stageMap = {};
-    active.forEach(function (p) { stageMap[p.stage] = (stageMap[p.stage] || 0) + p.amount; });
-    var stageRows = Object.keys(stageMap).map(function (k) { return { k: k, v: stageMap[k] }; }).sort(function (a, b) { return b.v - a.v; });
-    var stageMax = Math.max.apply(null, stageRows.map(function (r) { return r.v; }).concat([1]));
-    var stageHtml = stageRows.length ? stageRows.map(function (r) {
-      return '<div class="bar-row" data-go="#/projects?stage=' + encodeURIComponent(r.k) + '" style="cursor:pointer">' +
-        '<span class="name">' + esc(r.k) + '</span>' +
-        '<span class="bar-track"><i class="bar-fill' + (r.k === '签约' ? ' hot' : r.k === '交付中' ? ' cool' : '') + '" style="width:' + Math.round(r.v / stageMax * 100) + '%"></i></span>' +
+    /* ---- 项目类别分布 ---- */
+    var catMap = {};
+    projects.forEach(function (p) { catMap[p.category] = (catMap[p.category] || 0) + p.amount; });
+    var catRows = DB.CAT_KEYS.filter(function (k) { return catMap[k]; })
+      .map(function (k) { return { k: k, v: catMap[k] }; });
+    var catMax = Math.max.apply(null, catRows.map(function (r) { return r.v; }).concat([1]));
+    var catHtml = catRows.length ? catRows.map(function (r) {
+      return '<div class="bar-row" data-go="#/projects" style="cursor:pointer">' +
+        '<span class="name">' + esc(DB.cat(r.k).n) + '</span>' +
+        '<span class="bar-track"><i class="bar-fill' + (r.k === 'A' || r.k === 'B' ? ' cool' : r.k === 'C' ? ' hot' : '') + '" style="width:' + Math.round(r.v / catMax * 100) + '%"></i></span>' +
         '<span class="amt">' + UI.num(r.v) + ' 万</span></div>';
-    }).join('') : '<div class="muted" style="font-size:12px">暂无在跟项目</div>';
+    }).join('') : '<div class="muted" style="font-size:12px">暂无项目</div>';
 
     /* ---- 排行 ---- */
     var rankMap = {};
-    signed.forEach(function (p) {
+    won.forEach(function (p) {
       rankMap[p.owner] = (rankMap[p.owner] || 0) + p.amount;
     });
     var ranks = Object.keys(rankMap).map(function (k) { return { id: k, v: rankMap[k] }; }).sort(function (a, b) { return b.v - a.v; }).slice(0, 5);
@@ -164,7 +178,7 @@
     var html = pageHead(
       'OVERVIEW · ' + esc(App.scopeLabel()),
       '销售驾驶舱',
-      '你好，' + esc(me.name) + '。今天有 ' + todos.length + ' 位客户需要跟进，' + active.length + ' 个项目在推进中。',
+      '你好，' + esc(me.name) + '。今天有 ' + todos.length + ' 位客户需要跟进，' + commOver.length + ' 个项目沟通超期，' + live.length + ' 个项目在推进中。',
       '<button class="btn" data-act="refresh">' + I('refresh') + '刷新</button>' +
       (canAny('customer.create') ? '<button class="btn primary" data-act="new-customer">' + I('plus') + '新建客户</button>' : '')
     ) + kpis +
@@ -172,18 +186,18 @@
         '<div class="card rise"><div class="card-hd"><h3>' + I('trend') + '销售转化漏斗</h3><span class="sub">' + App.scopeLabel() + '</span></div>' +
           '<div class="card-bd">' + funnel +
           '<div class="muted mt-10" style="font-size:11px">转化率以上一层为基数；点击任一环节可跳转对应列表。</div></div></div>' +
-        '<div class="card rise d1"><div class="card-hd"><h3>' + I('clock') + '待跟进提醒</h3><span class="sub">近 7 天 ' + todos.length + ' 项</span></div>' +
+        '<div class="card rise d1"><div class="card-hd"><h3>' + I('clock') + '待跟进提醒</h3><span class="sub">客户 ' + todos.length + ' · 项目 ' + commOver.length + '</span></div>' +
           '<div class="card-bd" style="padding:6px 20px 10px">' + todoHtml + '</div></div>' +
       '</div>' +
       '<div class="dash-grid">' +
-        '<div class="card rise d2"><div class="card-hd"><h3>' + I('money') + '近 6 个月签约金额</h3>' +
+        '<div class="card rise d2"><div class="card-hd"><h3>' + I('money') + '近 6 个月成交金额</h3>' +
           '<span class="sub">本月 ' + UI.num(thisMonthVal) + ' 万 · 环比 ' + (delta >= 0 ? '+' : '') + delta + '%</span></div>' +
           '<div class="card-bd">' + chart + '</div></div>' +
-        '<div class="card rise d2"><div class="card-hd"><h3>' + I('briefcase') + '在跟项目阶段分布</h3><span class="sub">' + UI.num(activeAmount) + ' 万</span></div>' +
-          '<div class="card-bd">' + stageHtml + '</div></div>' +
+        '<div class="card rise d2"><div class="card-hd"><h3>' + I('briefcase') + '项目类别分布</h3><span class="sub">' + UI.num(wonTotal + liveAmount) + ' 万</span></div>' +
+          '<div class="card-bd">' + catHtml + '</div></div>' +
       '</div>' +
       '<div class="dash-3 mt-16">' +
-        '<div class="card rise d3"><div class="card-hd"><h3>' + I('users') + '签约排行</h3><span class="sub">' + App.scopeLabel() + '</span></div>' +
+        '<div class="card rise d3"><div class="card-hd"><h3>' + I('users') + '成交排行</h3><span class="sub">' + App.scopeLabel() + '</span></div>' +
           '<div class="card-bd">' + rankHtml + '</div></div>' +
         '<div class="card rise d3"><div class="card-hd"><h3>' + I('spark') + '高置信可预见项目</h3><span class="sub">' + hotFores.length + ' 个</span></div>' +
           '<div class="card-bd" style="padding:6px 20px 10px">' + hotHtml + '</div></div>' +
@@ -202,6 +216,9 @@
         });
         view.querySelectorAll('[data-fore]').forEach(function (n) {
           n.addEventListener('click', function () { App.openForesight(n.getAttribute('data-fore')); });
+        });
+        view.querySelectorAll('[data-proj]').forEach(function (n) {
+          n.addEventListener('click', function () { App.openProject(n.getAttribute('data-proj')); });
         });
         var rf = view.querySelector('[data-act="refresh"]');
         if (rf) rf.addEventListener('click', function () { App.render(); UI.toast('数据已刷新', 'ok'); });
@@ -255,7 +272,7 @@
       DB.bloodText(p.blood),
       '<span class="mono">' + esc(p.phone || '—') + '</span>',
       esc(p.title || '—'),
-      UI.levelBadge(c.level),
+      '<span class="badge ghost">' + esc(c.role || '—') + '</span> ' + UI.levelBadge(c.level),
       esc(p.decision || '—'),
       esc(p.age || '—'),
       cut(p.personality, 10),
@@ -285,11 +302,12 @@
     var reg = st.view === 'reg';
 
     var list = all.filter(function (c) {
-      var hay = [c.name, c.short, c.industry, c.region, c.address, c.competitor, c.followingProject, c.systems,
+      var hay = [c.name, c.short, c.industry, c.region, c.address, c.competitor, c.followingProject, c.systems, c.role,
         (c.contacts || []).map(function (p) { return p.name + ' ' + p.title + ' ' + p.phone; }).join(' ')]
         .join(' ').toLowerCase();
       if (kw && hay.indexOf(kw) < 0) return false;
       if (st.level !== 'all' && c.level !== st.level) return false;
+      if (st.role !== 'all' && c.role !== st.role) return false;
       if (st.status !== 'all' && c.status !== st.status) return false;
       if (st.scale !== 'all' && c.scale !== st.scale) return false;
       if (st.owner !== 'all' && c.owner !== st.owner) return false;
@@ -311,6 +329,10 @@
 
     var scaleOpts = ['all'].concat(DB.SCALES).map(function (s) {
       return '<option value="' + s + '"' + (st.scale === s ? ' selected' : '') + '>' + (s === 'all' ? '全部规模' : s) + '</option>';
+    }).join('');
+
+    var roleOpts = ['all'].concat(DB.CLIENT_ROLES).map(function (r) {
+      return '<option value="' + r + '"' + (st.role === r ? ' selected' : '') + '>' + (r === 'all' ? '全部客户类型' : r) + '</option>';
     }).join('');
 
     var acts = function (c) {
@@ -341,7 +363,8 @@
             '<span class="muted mono" style="font-size:10px">' + c.id.toUpperCase() + '</span></div>' +
             '<div class="cell-sub">' + esc(c.name) + '</div></td>' +
           '<td>' + UI.levelBadge(c.level) + '</td>' +
-          '<td>' + esc(c.scale) + '<div class="cell-sub">' + esc(c.industry) + '</div></td>' +
+      '<td><span class="badge ghost">' + esc(c.role || '—') + '</span></td>' +
+          '<td>' + esc(String(c.scale).split('（')[0]) + '<div class="cell-sub">' + esc(String(c.scale).split('（')[1] ? String(c.scale).split('（')[1].replace('）', '') : c.industry) + '</div></td>' +
           '<td>' + cut(c.usage, 14) + '</td>' +
           '<td><span class="num">' + (c.oppCount || 0) + '</span><div class="cell-sub">' + esc(c.status) + '</div></td>' +
           '<td class="num">' + (c.amount25 ? UI.num(c.amount25) : '—') + '</td>' +
@@ -351,7 +374,7 @@
           '<td>' + acts(c) + '</td></tr>';
       }).join('');
       table = list.length ? '<table class="tbl"><thead><tr>' +
-        '<th>客户名称</th><th>类型</th><th>公司规模</th><th>客户用量</th><th>在跟商机</th>' +
+        '<th>客户名称</th><th>类型</th><th>客户分层</th><th>公司规模</th><th>客户用量</th><th>在跟商机</th>' +
         '<th>25 年成交</th><th>26 年成交</th><th>有效拜访</th><th>负责人</th><th style="text-align:right">操作</th>' +
         '</tr></thead><tbody>' + rows + '</tbody></table>' : '<div class="tbl-empty">没有符合条件的客户，试试调整筛选条件</div>';
     }
@@ -376,9 +399,10 @@
         '<div class="search">' + I('search') + '<input id="custSearch" class="input" placeholder="搜索客户 / 联系人 / 竞品 / 项目" value="' + esc(st.kw) + '" /></div>' +
         '<div class="chips">' +
           ['all', 'A', 'B', 'C'].map(function (l) {
-            return '<button class="chip ' + (st.level === l ? 'on' : '') + '" data-level="' + l + '">' + (l === 'all' ? '全部类型' : l + ' 类') + '</button>';
+            return '<button class="chip ' + (st.level === l ? 'on' : '') + '" data-level="' + l + '">' + (l === 'all' ? '全部分层' : l + ' 类') + '</button>';
           }).join('') +
         '</div>' +
+        '<select class="select" style="width:132px" id="custRole">' + roleOpts + '</select>' +
         '<select class="select" style="width:150px" id="custScale">' + scaleOpts + '</select>' +
         '<select class="select" style="width:120px" id="custStatus">' + statusOpts + '</select>' +
         (App.scope() !== 'self' ? '<select class="select" style="width:120px" id="custOwner">' + ownerOpts + '</select>' : '') +
@@ -415,7 +439,7 @@
             App.render();
           });
         });
-        ['custScale:scale', 'custStatus:status', 'custOwner:owner'].forEach(function (pair) {
+        ['custScale:scale', 'custStatus:status', 'custOwner:owner', 'custRole:role'].forEach(function (pair) {
           var kv = pair.split(':');
           var el = view.querySelector('#' + kv[0]);
           if (el) el.addEventListener('change', function () {
@@ -458,7 +482,7 @@
 
 
   /* ============================================================
-     项目管理 · 项目
+     项目管理 · 项目（项目报备综合管理表口径）
      ============================================================ */
   Pages.projects = function () {
     var st = App.state.ui.project;
@@ -467,43 +491,53 @@
 
     var list = all.filter(function (p) {
       var c = DB.customer(p.customerId);
-      var hay = [p.name, p.code, c ? c.name : '', c ? c.short : ''].join(' ').toLowerCase();
+      var hay = [p.name, p.code, p.type, p.address, c ? c.name : '', c ? c.short : ''].join(' ').toLowerCase();
       if (kw && hay.indexOf(kw) < 0) return false;
-      if (st.stage !== 'all' && p.stage !== st.stage) return false;
+      if (st.cat !== 'all' && p.category !== st.cat) return false;
+      if (st.type !== 'all' && p.type !== st.type) return false;
       return true;
     });
 
-    var active = all.filter(function (p) { return ['已结项', '已丢单'].indexOf(p.stage) < 0; });
-    var activeAmount = active.reduce(function (s, p) { return s + p.amount; }, 0);
-    var weighted = active.reduce(function (s, p) { return s + p.amount * p.probability / 100; }, 0);
+    var live = all.filter(function (p) { return ['C', 'D', 'E'].indexOf(p.category) > -1; });
+    var won = all.filter(function (p) { return ['A', 'B'].indexOf(p.category) > -1; });
     var month = UI.todayISO().slice(0, 7);
-    var monthSign = active.filter(function (p) { return (p.expectSign || '').slice(0, 7) === month; });
+    var monthWon = won.filter(function (p) { return (p.dealAt || '').slice(0, 7) === month; });
+    var over = all.filter(function (p) { return DB.comm(p).level === 'over'; });
 
     var stat = '<div class="stat-strip">' +
-      statCell('在跟项目', active.length, '个') +
-      statCell('在跟金额', UI.num(activeAmount), '万') +
-      statCell('加权预测', UI.num(Math.round(weighted)), '万') +
-      statCell('本月预计签约', monthSign.length, '个 / ' + UI.num(monthSign.reduce(function (s, p) { return s + p.amount; }, 0)) + ' 万') +
+      statCell('在跟项目', live.length, '个 / ' + UI.num(live.reduce(function (s, p) { return s + p.amount; }, 0)) + ' 万') +
+      statCell('成交 + 结单', won.length, '个 / ' + UI.num(won.reduce(function (s, p) { return s + p.amount; }, 0)) + ' 万') +
+      statCell('本月成交', monthWon.length, '个 / ' + UI.num(monthWon.reduce(function (s, p) { return s + p.amount; }, 0)) + ' 万') +
+      statCell('沟通超期', over.length, over.length ? '需立即跟进' : '全部达标') +
       '</div>';
 
-    var stageChips = '<div class="chips">' +
-      ['all'].concat(DB.STAGES).map(function (s) {
-        return '<button class="chip ' + (st.stage === s ? 'on' : '') + '" data-stage="' + s + '">' + (s === 'all' ? '全部' : s) + '</button>';
+    var catChips = '<div class="chips">' +
+      ['all'].concat(DB.CAT_KEYS).map(function (k) {
+        var n = k === 'all' ? '全部类别' : DB.cat(k).n;
+        return '<button class="chip ' + (st.cat === k ? 'on' : '') + '" data-cat="' + k + '">' + esc(n) + '</button>';
       }).join('') + '</div>';
+
+    var typeOpts = ['all'].concat(DB.PROJECT_TYPES).map(function (t) {
+      return '<option value="' + t + '"' + (st.type === t ? ' selected' : '') + '>' + (t === 'all' ? '全部项目类型' : t) + '</option>';
+    }).join('');
 
     var body;
     if (st.view === 'board') {
-      body = '<div class="kanban">' + DB.BOARD_STAGES.map(function (stage) {
-        var items = list.filter(function (p) { return p.stage === stage; });
-        return '<div class="kcol"><div class="kcol-hd"><b><i class="dot" style="color:' + stageColor(stage) + '"></i>' + stage + '</b>' +
+      body = '<div class="kanban">' + DB.CAT_KEYS.map(function (k) {
+        var meta = DB.cat(k);
+        var items = list.filter(function (p) { return p.category === k; });
+        return '<div class="kcol"><div class="kcol-hd"><b><i class="dot" style="color:' + catColor(k) + '"></i>' + esc(meta.n) + '</b>' +
           '<span class="n">' + items.length + ' · ' + UI.num(items.reduce(function (s, p) { return s + p.amount; }, 0)) + '万</span></div>' +
           '<div class="kcol-bd">' + (items.length ? items.map(function (p) {
             var c = DB.customer(p.customerId);
+            var cs = DB.comm(p);
             return '<div class="kcard" data-proj="' + p.id + '">' +
               '<div class="t">' + esc(p.name) + '</div>' +
               '<div class="c">' + esc(c ? (c.short || c.name) : '—') + ' · ' + esc(DB.user(p.owner).name) + '</div>' +
-              '<div class="f"><span>' + UI.num(p.amount) + ' 万</span><span class="muted">' + p.probability + '%</span></div>' +
-              '<div class="progress mt-6"><i class="' + (stage === '签约' ? 'hot' : '') + '" style="width:' + p.progress + '%"></i></div>' +
+              '<div class="f"><span>' + UI.num(p.amount) + ' 万</span>' +
+                (cs.level === 'over' ? '<span class="badge danger" style="font-size:9.5px">沟通超期</span>' :
+                 cs.level === 'none' ? '' : '<span class="muted">' + cs.days + ' 天前</span>') + '</div>' +
+              '<div class="cell-sub" style="margin-top:6px">' + esc(p.type) + ' · 投标 ' + UI.fmtDate(p.bidAt) + '</div>' +
             '</div>';
           }).join('') : '<div class="muted" style="font-size:11px;padding:10px">暂无项目</div>') + '</div></div>';
       }).join('') + '</div>';
@@ -516,30 +550,30 @@
           (App.can('project.delete') ? '<button class="btn ghost sm" style="color:var(--danger)" data-del="' + p.id + '">删除</button>' : '') +
           '</div>';
         return '<tr data-proj-row="' + p.id + '">' +
-          '<td><div class="cell-main">' + esc(p.name) + '</div><div class="cell-sub mono">' + p.code + (p.from ? ' · 由可预见项目转入' : '') + '</div></td>' +
-          '<td>' + esc(c ? (c.short || c.name) : '—') + '</td>' +
-          '<td>' + UI.stageBadge(p.stage) + '</td>' +
+          '<td><div class="cell-main">' + esc(p.name) + '</div><div class="cell-sub mono">' + p.code + '</div></td>' +
+          '<td>' + esc(c ? (c.short || c.name) : '—') + '<div class="cell-sub">' + esc(c ? c.role : '') + '</div></td>' +
+          '<td>' + UI.catBadge(p.category) + '</td>' +
+          '<td>' + esc(p.type) + '</td>' +
           '<td class="num">' + UI.money(p.amount) + '</td>' +
-          '<td><div class="row"><span class="mono" style="width:34px">' + p.probability + '%</span>' +
-            '<span class="progress" style="flex:1"><i class="' + (p.probability >= 80 ? 'hot' : '') + '" style="width:' + p.probability + '%"></i></span></div></td>' +
+          '<td class="mono" style="font-size:11.5px">' + UI.fmtDate(p.bidAt) + '</td>' +
+          '<td>' + UI.commBadge(p) + '</td>' +
           '<td>' + esc(DB.user(p.owner).name) + '</td>' +
-          '<td class="mono" style="font-size:11.5px">' + UI.fmtDate(p.expectSign) + '</td>' +
-          '<td><div class="row"><span class="mono" style="width:34px">' + p.progress + '%</span>' +
-            '<span class="progress" style="flex:1"><i class="cool" style="width:' + p.progress + '%"></i></span></div></td>' +
           '<td>' + acts + '</td></tr>';
       }).join('');
-      body = list.length ? '<div class="table-wrap" style="border-radius:0 0 3px 3px"><table class="tbl"><thead><tr>' +
-        '<th>项目名称</th><th>关联客户</th><th>阶段</th><th>金额</th><th>赢单概率</th><th>负责人</th><th>预计签约</th><th>进度</th><th style="text-align:right">操作</th>' +
-        '</tr></thead><tbody>' + rows + '</tbody></table></div>' : '<div class="table-wrap" style="border-radius:0 0 3px 3px"><div class="tbl-empty">暂无符合条件的项目</div></div>';
+      body = list.length ? '<div class="table-wrap"><table class="tbl"><thead><tr>' +
+        '<th>项目名称</th><th>客户 / 类型</th><th>项目类别</th><th>项目类型</th><th>项目金额</th><th>投标/采购</th><th>沟通</th><th>负责人</th><th style="text-align:right">操作</th>' +
+        '</tr></thead><tbody>' + rows + '</tbody></table></div>' :
+        '<div class="table-wrap"><div class="tbl-empty">暂无符合条件的项目</div></div>';
     }
 
-    var html = pageHead('PROJECT · 项目台账', '项目管理',
-      '项目 = 已立项、进入交付流程的确定性收入；从可预见项目转入后自动继承客户、金额与负责人。',
+    var html = pageHead('PROJECT · 项目报备台账', '项目管理',
+      '按报备表管理：类别决定沟通频次（A/B 每周、C 两周、D/E 三周、F 不再跟进），金额与投标时间以人工确认为准。',
       (App.can('project.create') ? '<button class="btn primary" data-act="new">' + I('plus') + '新建项目</button>' : '')
     ) + pageTabs('projects') + stat +
       '<div class="toolbar">' +
-        '<div class="search">' + I('search') + '<input id="projSearch" class="input" placeholder="搜索项目 / 客户 / 编号" value="' + esc(st.kw) + '" /></div>' +
-        stageChips +
+        '<div class="search">' + I('search') + '<input id="projSearch" class="input" placeholder="搜索项目 / 客户 / 编号 / 地址" value="' + esc(st.kw) + '" /></div>' +
+        catChips +
+        '<select class="select" style="width:140px" id="projType">' + typeOpts + '</select>' +
         '<div class="row" style="margin-left:auto;gap:4px">' +
           '<button class="btn sm ' + (st.view === 'list' ? 'primary' : '') + '" data-viewmode="list">' + I('list') + '列表</button>' +
           '<button class="btn sm ' + (st.view === 'board' ? 'primary' : '') + '" data-viewmode="board">' + I('kanban') + '看板</button>' +
@@ -559,11 +593,16 @@
           var n = document.getElementById('projSearch');
           n.focus(); n.setSelectionRange(n.value.length, n.value.length);
         });
-        view.querySelectorAll('[data-stage]').forEach(function (n) {
+        view.querySelectorAll('[data-cat]').forEach(function (n) {
           n.addEventListener('click', function () {
-            App.state.ui.project.stage = n.getAttribute('data-stage');
+            App.state.ui.project.cat = n.getAttribute('data-cat');
             App.render();
           });
+        });
+        var ts = view.querySelector('#projType');
+        ts.addEventListener('change', function () {
+          App.state.ui.project.type = this.value;
+          App.render();
         });
         view.querySelectorAll('[data-viewmode]').forEach(function (n) {
           n.addEventListener('click', function () {
@@ -595,9 +634,10 @@
     };
   };
 
-  function stageColor(s) {
-    return { '立项': '#9b968a', '方案': '#a1730a', '投标': '#c1440e', '商务谈判': '#c1440e', '签约': '#1f6b63', '交付中': '#1f6b63' }[s] || '#9b968a';
+  function catColor(k) {
+    return { A: '#1f6b63', B: '#1f6b63', C: '#c1440e', D: '#a1730a', E: '#9b968a', F: '#8f3b3b' }[k] || '#9b968a';
   }
+
 
   /* ============================================================
      项目管理 · 可预见项目
@@ -637,6 +677,7 @@
       return '<tr data-fore-row="' + p.id + '">' +
         '<td><div class="cell-main">' + esc(p.name) + '</div><div class="cell-sub mono">' + p.code + '</div></td>' +
         '<td>' + esc(c ? (c.short || c.name) : '—') + '</td>' +
+        '<td>' + esc(p.type || '—') + '</td>' +
         '<td class="num">' + UI.money(p.amount) + '</td>' +
         '<td>' + UI.confBadge(p.confidence) + '</td>' +
         '<td class="mono" style="font-size:11.5px">' + (p.expectStart || '未定') + '</td>' +
@@ -647,7 +688,7 @@
     }).join('');
 
     var body = list.length ? '<div class="table-wrap"><table class="tbl"><thead><tr>' +
-      '<th>可预见项目</th><th>关联客户</th><th>预计金额</th><th>置信度</th><th>预计启动</th><th>负责人</th><th>状态</th><th>下一步动作</th><th style="text-align:right">操作</th>' +
+      '<th>可预见项目</th><th>关联客户</th><th>项目类型</th><th>预计金额</th><th>置信度</th><th>预计启动</th><th>负责人</th><th>状态</th><th>下一步动作</th><th style="text-align:right">操作</th>' +
       '</tr></thead><tbody>' + rows + '</tbody></table></div>' :
       '<div class="table-wrap"><div class="tbl-empty">暂无可预见项目</div></div>';
 
@@ -836,7 +877,7 @@
     var rows = users.map(function (u) {
       var m = DB.data.roleMatrix[u.role];
       var custN = DB.data.customers.filter(function (c) { return c.owner === u.id; }).length;
-      var projN = DB.data.projects.filter(function (p) { return p.owner === u.id && ['已结项', '已丢单'].indexOf(p.stage) < 0; }).length;
+      var projN = DB.data.projects.filter(function (p) { return p.owner === u.id && ['C', 'D', 'E'].indexOf(p.category) > -1; }).length;
       return '<tr>' +
         '<td><div class="cell-main">' + esc(u.name) + (u.id === App.me().id ? ' <span class="badge accent" style="font-size:9px">我</span>' : '') + '</div>' +
           '<div class="cell-sub mono">' + esc(u.account) + '</div></td>' +

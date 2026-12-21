@@ -97,13 +97,20 @@
     var map = { '潜在': 'amber', '跟进中': 'accent', '已成交': 'teal', '已流失': 'danger' };
     return '<span class="badge ' + (map[s] || '') + '"><i class="dot"></i>' + esc(s) + '</span>';
   }
-  function stageBadge(s) {
-    var map = { '立项': '', '方案': 'amber', '投标': 'accent', '商务谈判': 'accent', '签约': 'teal', '交付中': 'teal', '已结项': 'ghost', '已丢单': 'danger' };
-    return '<span class="badge ' + (map[s] != null ? map[s] : '') + '">' + esc(s) + '</span>';
-  }
   function confBadge(c) {
     var map = { '高': 'teal', '中': 'amber', '低': 'danger' };
     return '<span class="badge ' + map[c] + '">' + esc(c) + ' 置信</span>';
+  }
+  function catBadge(k) {
+    var m = DB.cat(k);
+    return '<span class="badge ' + (m.tone || 'ghost') + '">' + esc(m.n) + '</span>';
+  }
+  function commBadge(p) {
+    var s = DB.comm(p);
+    if (s.level === 'none') return '<span class="muted" style="font-size:11px">—</span>';
+    var cls = s.level === 'over' ? 'danger' : s.level === 'due' ? 'amber' : 'ghost';
+    return '<span class="badge ' + cls + '">' + s.days + ' 天前</span>' +
+      '<div class="cell-sub">' + (s.level === 'over' ? '超期 · 需 ' + s.need + ' 天 1 次' : '需 ' + s.need + ' 天 1 次') + '</div>';
   }
 
   /* ---------- Toast ---------- */
@@ -245,7 +252,8 @@
   window.UI = {
     esc: esc, icon: icon, num: num, money: money, moneyY: moneyY,
     fmtDate: fmtDate, fmtShort: fmtShort, diffDays: diffDays, dueLabel: dueLabel, todayISO: todayISO,
-    levelBadge: levelBadge, statusBadge: statusBadge, stageBadge: stageBadge, confBadge: confBadge,
+    levelBadge: levelBadge, statusBadge: statusBadge, confBadge: confBadge,
+    catBadge: catBadge, commBadge: commBadge,
     toast: toast, modal: modal, closeModal: closeModal, confirm: confirmBox,
     drawer: drawer, closeDrawer: closeDrawer, lineChart: lineChart
   };

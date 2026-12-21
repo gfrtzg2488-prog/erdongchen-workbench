@@ -258,6 +258,10 @@ input, select, textarea { font-family: inherit; font-size: inherit; color: inher
 .stack { display: flex; flex-direction: column; }
 .gap-6 { gap: 6px; } .gap-10 { gap: 10px; } .gap-14 { gap: 14px; } .gap-20 { gap: 20px; }
 .mt-6 { margin-top: 6px; } .mt-10 { margin-top: 10px; } .mt-16 { margin-top: 16px; } .mt-24 { margin-top: 24px; }
+.todo-sep {
+  margin: 10px 0 4px; padding-top: 8px; border-top: 1px dashed var(--line);
+  font-family: var(--font-mono); font-size: 9.5px; letter-spacing: .12em; text-transform: uppercase; color: var(--muted);
+}
 
 /* ============================== 分组表单 / 联系人 ============================== */
 .form-section { border-top: 1px dashed var(--line); padding-top: 14px; margin-top: 14px; }
@@ -360,7 +364,7 @@ svg.chart { display: block; width: 100%; height: auto; overflow: visible; }
 .toolbar .search input { padding-left: 30px; }
 .toolbar .search svg { position: absolute; left: 9px; top: 50%; transform: translateY(-50%); width: 13px; height: 13px; color: var(--muted-2); }
 .chips { display: inline-flex; border: 1px solid var(--line-2); border-radius: 2px; overflow: hidden; background: #fff; }
-.chip { padding: 6px 11px; font-size: 12px; border-right: 1px solid var(--line); color: var(--muted); background: #fff; transition: background .15s, color .15s; }
+.chip { padding: 6px 11px; font-size: 12px; border-right: 1px solid var(--line); color: var(--muted); background: #fff; transition: background .15s, color .15s; white-space: nowrap; }
 .chip:last-child { border-right: 0; }
 .chip:hover { background: var(--paper); color: var(--ink); }
 .chip.on { background: var(--ink); color: #f7f3e8; }

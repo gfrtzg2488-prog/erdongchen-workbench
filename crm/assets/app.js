@@ -12,8 +12,8 @@
       session: null,          // { userId }
       route: { name: 'dashboard', query: {} },
       ui: {
-        customer: { kw: '', level: 'all', status: 'all', scale: 'all', owner: 'all', view: 'list', page: 1 },
-        project: { kw: '', stage: 'all', view: 'list', page: 1 },
+        customer: { kw: '', level: 'all', role: 'all', status: 'all', scale: 'all', owner: 'all', view: 'list', page: 1 },
+        project: { kw: '', cat: 'all', type: 'all', view: 'list', page: 1 },
         foresight: { kw: '', conf: 'all', status: 'all', page: 1 },
         toastSeen: false
       }
@@ -123,7 +123,7 @@
         this.state.ui.customer.page = 1;
       }
       if (n === 'projects') {
-        if (q.stage) this.state.ui.project.stage = q.stage;
+        if (q.cat) this.state.ui.project.cat = q.cat;
         if (q.kw != null) this.state.ui.project.kw = q.kw;
         this.state.ui.project.page = 1;
       }
@@ -193,7 +193,7 @@
       var self = this;
       var me = this.me();
       var custN = this.customers().length;
-      var projN = this.projects().filter(function (p) { return ['已结项', '已丢单'].indexOf(p.stage) < 0; }).length;
+      var projN = this.projects().filter(function (p) { return ['C', 'D', 'E'].indexOf(p.category) > -1; }).length;
       var foreN = this.foreseeables().filter(function (p) { return p.status === '跟进中'; }).length;
       var r = this.state.route.name;
       var canProj = this.can('menu.project');
@@ -274,7 +274,7 @@
           var v = this.value.trim();
           if (!v) return;
           if (self.can('menu.customer')) {
-            self.state.ui.customer = { kw: v, level: 'all', status: 'all', scale: 'all', owner: 'all', view: 'list', page: 1 };
+            self.state.ui.customer = { kw: v, level: 'all', role: 'all', status: 'all', scale: 'all', owner: 'all', view: 'list', page: 1 };
             self.go('#/customers?kw=' + encodeURIComponent(v));
           }
         }
@@ -413,7 +413,7 @@
         .sort(function (a, b) { return a.diff - b.diff; });
     },
     signedProjects: function () {
-      return this.projects().filter(function (p) { return ['签约', '交付中', '已结项'].indexOf(p.stage) > -1; });
+      return this.projects().filter(function (p) { return ['A', 'B'].indexOf(p.category) > -1; });
     },
 
     /* ---------------- 客户动作 ---------------- */
@@ -439,9 +439,9 @@
 
       var projHtml = projects.length ? projects.map(function (p) {
         return '<div class="todo-item" data-proj="' + p.id + '">' +
-          '<span class="todo-mark ' + (p.stage === '签约' ? 'today' : '') + '"></span>' +
-          '<div class="todo-body"><div class="todo-title"><b>' + esc(p.name) + '</b>' + UI.stageBadge(p.stage) + '</div>' +
-          '<div class="todo-sub"><span class="mono">' + p.code + '</span><span>' + UI.money(p.amount) + '</span><span>预计签约 ' + UI.fmtDate(p.expectSign) + '</span></div></div></div>';
+          '<span class="todo-mark ' + (['A', 'B'].indexOf(p.category) > -1 ? 'today' : '') + '"></span>' +
+          '<div class="todo-body"><div class="todo-title"><b>' + esc(p.name) + '</b>' + UI.catBadge(p.category) + '</div>' +
+          '<div class="todo-sub"><span class="mono">' + p.code + '</span><span>' + UI.money(p.amount) + '</span><span>投标 ' + UI.fmtDate(p.bidAt) + '</span></div></div></div>';
       }).join('') : '<div class="muted" style="font-size:12px">暂无关联项目</div>';
 
       var foreHtml = fores.length ? fores.map(function (p) {
@@ -505,7 +505,7 @@
       var sections = DB.CUSTOMER_GROUPS.map(function (g) {
         var inner = g.fields.map(function (f) {
           if (f.t === 'contacts') return contactsEditor(c);
-          var val = c ? c[f.k] : (f.k === 'level' ? 'C' : '');
+          var val = c ? c[f.k] : (f.k === 'level' ? 'C' : f.k === 'industry' ? '其他' : '');
           return '<div' + (f.wide ? ' style="grid-column:1/-1"' : '') + '>' +
             field(f.n + (f.req ? ' *' : ''), formControl(f, val, owners, self.me().id)) + '</div>';
         }).join('');
@@ -671,17 +671,17 @@
       var heads = ['序号', '客户名称', '客户用量', '公司规模', '竞品', '关系网', '是否来过总部', '联系人（多个）',
         '血浓程度', '联系方式', '职位', '类型', '项目决定权', '年龄', '性格', '喜好', '关系',
         '是否产出方案', '是否有标底', '在跟商机数量（个）', '水果', '客情', '有效拜访次数', '是否转介绍',
-        '在跟进项目', '历史成交项目及品牌', '合作系统', '25年成交金额', '26年成交金额', '准确地址', '不合作原因', '负责人'];
+        '在跟进项目', '历史成交项目及品牌', '合作系统', '25年成交金额', '26年成交金额', '准确地址', '不合作原因', '负责人', '客户分层'];
       var rows = [heads];
       this.customers().forEach(function (c, i) {
         var p = DB.primary(c);
         rows.push([
           i + 1, c.name, c.usage, c.scale, c.competitor, c.network, c.visitedHQ,
           (c.contacts || []).map(function (x) { return x.name + '（' + x.decision + '）'; }).join('、'),
-          DB.bloodText(p.blood), p.phone, p.title, c.level, p.decision, p.age, p.personality, p.hobby, p.relation,
+          DB.bloodText(p.blood), p.phone, p.title, c.role, p.decision, p.age, p.personality, p.hobby, p.relation,
           c.planOut, c.budget, c.oppCount, c.gift, c.care, c.visits, c.referral,
           c.followingProject, c.history, c.systems, c.amount25, c.amount26, c.address, c.lostReason,
-          DB.user(c.owner).name
+          DB.user(c.owner).name, c.level
         ]);
       });
       var csv = '\ufeff' + rows.map(function (r) {
@@ -702,85 +702,151 @@
       if (!p) return;
       if (!this.inScope(p.owner)) { UI.toast('该项目不在你的数据范围内', 'err'); return; }
       var c = DB.customer(p.customerId);
-      var stages = DB.STAGES;
-      var idx = stages.indexOf(p.stage);
-      var steps = stages.slice(0, 7).map(function (s, i) {
-        var cls = i < idx ? 'done' : (i === idx ? 'now' : '');
-        return '<span class="step ' + cls + '"><i>' + (i < idx ? '✓' : i + 1) + '</i>' + s + '</span>' +
-          (i < 6 ? '<span class="step-line"></span>' : '');
-      }).join('');
-
+      var cat = DB.cat(p.category);
+      var cs = DB.comm(p);
+      var primary = c ? DB.primary(c) : null;
       var fromFore = p.from ? DB.foresight(p.from) : null;
 
+      var logs = (p.logs || []).slice().sort(function (a, b) { return a.at < b.at ? 1 : -1; });
+      var logHtml = logs.length ? logs.map(function (l) {
+        return '<div class="tl-item"><div class="tl-hd"><b>沟通记录</b><time>' + UI.fmtDate(l.at) + '</time>' +
+          '<span class="badge ghost">' + esc(DB.user(l.by).name) + '</span></div>' +
+          '<div class="tl-body">' + esc(l.content) + '</div></div>';
+      }).join('') : '<div class="muted" style="font-size:12px">暂无沟通记录</div>';
+
+      var custHtml = c ? '<div class="info-grid">' +
+          info('公司名称', esc(c.name) + ' <span class="badge ghost">' + esc(c.role || '—') + '</span>') +
+          info('类型', esc(c.role || '—')) +
+          info('姓名', esc(primary.name || '—')) +
+          info('职位', esc(primary.title || '—')) +
+          info('电话', '<span class="mono">' + esc(primary.phone || '—') + '</span>') +
+          info('地址', esc(c.address || '—')) +
+        '</div>' : '<div class="muted" style="font-size:12px">客户已删除</div>';
+
+      var commCls = cs.level === 'over' ? 'danger' : cs.level === 'due' ? 'amber' : 'ghost';
+      var commText = cs.level === 'none' ? '该类别无需跟进提醒'
+        : (cs.days == null ? '尚未记录沟通' : cs.days + ' 天前沟通 · 类别要求 ' + cs.need + ' 天 1 次');
+
       var footer = '<button class="btn" data-close>关闭</button>' +
-        (this.can('project.stage') && p.stage !== '已结项' && p.stage !== '已丢单' ? '<button class="btn accent" data-stage>推进阶段</button>' : '') +
+        (this.can('follow.create') ? '<button class="btn" data-log>' + I('plus') + '记录沟通</button>' : '') +
+        (this.can('project.stage') ? '<button class="btn accent" data-cat>更新类别</button>' : '') +
         (this.can('project.edit') ? '<button class="btn primary" data-edit>编辑项目</button>' : '');
 
       UI.drawer({
-        eyebrow: '项目档案 · PROJECT',
+        eyebrow: '项目档案 · 项目报备表',
         title: esc(p.name),
-        sub: '<span class="mono">' + p.code + '</span> · ' + UI.stageBadge(p.stage),
-        width: 600,
+        sub: '<span class="mono">' + p.code + '</span> · ' + esc(cat.n) + ' · ' + esc(p.type),
+        width: 680,
         body:
-          '<div class="steps">' + steps + '</div>' +
-          '<div class="card"><div class="card-bd"><div class="info-grid">' +
-            info('关联客户', c ? esc(c.name) : '客户已删除') +
-            info('项目金额', UI.money(p.amount)) +
-            info('赢单概率', p.probability + '%') +
-            info('加权金额', UI.money(Math.round(p.amount * p.probability / 100))) +
-            info('负责人', DB.user(p.owner).name + '（' + DB.team(p.team).name + '）') +
-            info('项目进度', '<div class="row"><span class="mono" style="width:34px">' + p.progress + '%</span><span class="progress" style="flex:1"><i class="hot" style="width:' + p.progress + '%"></i></span></div>') +
-            info('开始日期', UI.fmtDate(p.startDate)) +
-            info('预计签约', UI.fmtDate(p.expectSign)) +
-            info('来源', fromFore ? '可预见项目 ' + fromFore.code : '直接立项') +
-            info('项目编号', '<span class="mono">' + p.code + '</span>') +
-          '</div>' +
-          (p.remark ? '<div class="mt-16" style="font-size:12px;color:var(--ink-3);line-height:1.75;border-top:1px dashed var(--line);padding-top:12px">' + esc(p.remark) + '</div>' : '') +
-          '</div></div>' +
-          '<div class="notice mt-16">' + I('warn') + '<span>阶段推进只改阶段与概率，不替代合同审批；对外承诺的金额、货期仍需人工确认。</span></div>',
+          '<div class="row" style="flex-wrap:wrap;gap:6px;margin-bottom:16px">' + UI.catBadge(p.category) +
+            '<span class="badge ' + commCls + '">' + commText + '</span>' +
+            (p.from ? '<span class="badge ghost">由可预见项目转入</span>' : '') + '</div>' +
+          '<div class="card"><div class="card-hd"><h3>项目报备</h3><span class="sub">有效期规则待定，暂只记录日期</span></div>' +
+            '<div class="card-bd"><div class="info-grid">' +
+              info('报备成功时间', UI.fmtDate(p.reportAt)) +
+              info('报备续报时间', p.renewAt ? UI.fmtDate(p.renewAt) : '未续报') +
+              info('关联可预见项目', fromFore ? '<span class="mono">' + fromFore.code + '</span>' : '—') +
+              info('负责人', esc(DB.user(p.owner).name) + '（' + esc(DB.team(p.team).name) + '）') +
+            '</div></div></div>' +
+          '<div class="card mt-16"><div class="card-hd"><h3>项目信息</h3><span class="sub">' + esc(cat.desc) + '</span></div>' +
+            '<div class="card-bd"><div class="info-grid">' +
+              info('项目类别', UI.catBadge(p.category)) +
+              info('项目类型', esc(p.type)) +
+              info('项目金额', UI.money(p.amount)) +
+              info('赢单概率', p.probability + '%') +
+              info('投标 / 采购时间', UI.fmtDate(p.bidAt)) +
+              info('成交日期', p.dealAt ? UI.fmtDate(p.dealAt) : '未成交') +
+              info('项目地址', esc(p.address || '—')) +
+              info('最近沟通', p.lastContact ? UI.fmtDate(p.lastContact) : '未记录') +
+            '</div>' +
+            (p.remark ? '<div class="mt-16" style="font-size:12px;color:var(--ink-3);line-height:1.75;border-top:1px dashed var(--line);padding-top:12px">' + esc(p.remark) + '</div>' : '') +
+            '</div></div>' +
+          '<div class="card mt-16"><div class="card-hd"><h3>客户信息</h3><span class="sub">来自客户档案主联系人</span></div>' +
+            '<div class="card-bd">' + custHtml + '</div></div>' +
+          '<div class="card mt-16"><div class="card-hd"><h3>沟通记录</h3><span class="sub">' + logs.length + ' 条</span></div>' +
+            '<div class="card-bd"><div class="timeline">' + logHtml + '</div></div></div>' +
+          '<div class="notice mt-16">' + I('warn') + '<span>类别决定沟通频次（A/B 每周、C 两周、D/E 三周、F 不再跟进）；金额、投标时间与对客承诺以人工确认为准。</span></div>',
         footer: footer,
         onMount: function (wrap) {
           wrap.querySelectorAll('[data-close]').forEach(function (n) { n.addEventListener('click', UI.closeDrawer); });
           var eb = wrap.querySelector('[data-edit]');
           if (eb) eb.addEventListener('click', function () { self.projectForm(id); });
-          var sb = wrap.querySelector('[data-stage]');
-          if (sb) sb.addEventListener('click', function () { self.advanceStage(id); });
+          var sb = wrap.querySelector('[data-cat]');
+          if (sb) sb.addEventListener('click', function () { self.updateCategory(id); });
+          var lb = wrap.querySelector('[data-log]');
+          if (lb) lb.addEventListener('click', function () { self.projectLogForm(id); });
         }
       });
     },
 
-    advanceStage: function (id) {
+    updateCategory: function (id) {
       var self = this;
       var p = DB.project(id);
-      var next = DB.STAGES[DB.STAGES.indexOf(p.stage) + 1] || p.stage;
-      var opts = DB.STAGES.filter(function (s) { return s !== p.stage; }).map(function (s) {
-        return '<option value="' + s + '"' + (s === next ? ' selected' : '') + '>' + s + '</option>';
+      var opts = DB.CATEGORIES.map(function (c) {
+        return '<option value="' + c.k + '"' + (p.category === c.k ? ' selected' : '') + '>' + esc(c.n) + ' · ' + esc(c.desc) + '</option>';
       }).join('');
       UI.modal({
-        title: '推进项目阶段',
-        sub: p.name,
-        width: 460,
-        body: '<div class="grid cols-2">' +
-            field('目标阶段', '<select class="select" name="stage">' + opts + '</select>') +
+        title: '更新项目类别',
+        sub: p.name + ' · 当前 ' + DB.cat(p.category).n,
+        width: 540,
+        body: '<div class="field"><label>项目类别</label><select class="select" name="category">' + opts + '</select></div>' +
+          '<div class="grid cols-2 mt-16">' +
             field('赢单概率(%)', '<input class="input" type="number" name="prob" min="0" max="100" value="' + p.probability + '" />') +
-            field('项目进度(%)', '<input class="input" type="number" name="progress" min="0" max="100" value="' + p.progress + '" />') +
-            field('备注', '<input class="input" name="remark" placeholder="阶段变更原因" />') +
-          '</div>',
-        footer: '<button class="btn" data-cancel>取消</button><button class="btn primary" data-save>确认推进</button>',
+            field('最近沟通日期', '<input class="input" type="date" name="lastContact" value="' + (p.lastContact || UI.todayISO()) + '" />') +
+          '</div>' +
+          '<div class="notice mt-16">' + I('warn') + '<span>改为 A / B 会自动补记成交日期；改为 F 视为输单，不再计入在跟项目。类别只影响跟进节奏与统计，不替代合同审批。</span></div>',
+        footer: '<button class="btn" data-cancel>取消</button><button class="btn primary" data-save>确认更新</button>',
         onMount: function (el) {
           el.querySelector('[data-cancel]').addEventListener('click', UI.closeModal);
           el.querySelector('[data-save]').addEventListener('click', function () {
-            p.stage = el.querySelector('[name="stage"]').value;
+            p.category = el.querySelector('[name="category"]').value;
             p.probability = Number(el.querySelector('[name="prob"]').value) || 0;
-            p.progress = Number(el.querySelector('[name="progress"]').value) || 0;
-            var r = el.querySelector('[name="remark"]').value.trim();
-            if (r) p.remark = r;
-            if (p.stage === '签约') { p.probability = 100; p.progress = Math.max(p.progress, 90); }
+            p.lastContact = el.querySelector('[name="lastContact"]').value || p.lastContact;
+            if (['A', 'B'].indexOf(p.category) > -1) {
+              p.probability = 100;
+              if (!p.dealAt) p.dealAt = UI.todayISO();
+            }
+            if (p.category === 'F') p.probability = 0;
             DB.save();
             UI.closeModal();
             UI.closeDrawer();
             self.render();
-            UI.toast('阶段已更新为「' + p.stage + '」', 'ok');
+            UI.toast('项目类别已更新为「' + DB.cat(p.category).n + '」', 'ok');
+            self.openProject(id);
+          });
+        }
+      });
+    },
+
+    projectLogForm: function (id) {
+      var self = this;
+      var p = DB.project(id);
+      UI.modal({
+        title: '记录项目沟通',
+        sub: p.name + ' · ' + DB.cat(p.category).n,
+        width: 520,
+        body: '<div class="grid cols-2">' +
+            field('沟通日期', '<input class="input" type="date" name="at" value="' + UI.todayISO() + '" />') +
+            field('沟通方式', '<select class="select" name="type"><option>电话</option><option>拜访</option><option>微信</option><option>邮件</option><option>会议</option></select>') +
+            '<div style="grid-column:1/-1">' + field('沟通内容 *', '<textarea class="textarea" name="content" placeholder="客户反馈、决策进展、下一步动作"></textarea>') + '</div>' +
+          '</div>',
+        footer: '<button class="btn" data-cancel>取消</button><button class="btn primary" data-save>保存记录</button>',
+        onMount: function (el) {
+          el.querySelector('[data-cancel]').addEventListener('click', UI.closeModal);
+          el.querySelector('[data-save]').addEventListener('click', function () {
+            var at = el.querySelector('[name="at"]').value || UI.todayISO();
+            var type = el.querySelector('[name="type"]').value;
+            var content = el.querySelector('[name="content"]').value.trim();
+            if (!content) { UI.toast('请填写沟通内容', 'err'); return; }
+            p.logs = p.logs || [];
+            p.logs.unshift({ at: at, by: self.me().id, content: '【' + type + '】' + content });
+            p.lastContact = at;
+            DB.save();
+            UI.closeModal();
+            UI.closeDrawer();
+            self.render();
+            UI.toast('沟通记录已保存', 'ok');
+            self.openProject(id);
           });
         }
       });
@@ -799,25 +865,35 @@
       var ownerOpts = owners.map(function (u) {
         return '<option value="' + u.id + '"' + (p ? p.owner === u.id : u.id === self.me().id) + '>' + esc(u.name) + '</option>';
       }).join('');
-      var stageOpts = DB.STAGES.slice(0, 7).map(function (s) { return '<option' + (p && p.stage === s ? ' selected' : '') + '>' + s + '</option>'; }).join('');
+      var catOpts = DB.CATEGORIES.map(function (c) {
+        return '<option value="' + c.k + '"' + (p ? p.category === c.k : c.k === 'D') + '>' + esc(c.n) + '</option>';
+      }).join('');
+      var typeOpts = DB.PROJECT_TYPES.map(function (t) {
+        return '<option value="' + t + '"' + (p && p.type === t ? ' selected' : '') + '>' + esc(t) + '</option>';
+      }).join('');
 
       UI.modal({
         title: p ? '编辑项目' : '新建项目',
-        sub: p ? p.code : '立项后即进入项目管理台账，驾驶舱同步统计',
-        width: 700,
+        sub: p ? p.code + ' · 修改后立即生效' : '按项目报备表录入：项目信息 + 客户信息',
+        width: 740,
         body:
           '<div class="grid cols-2">' +
             field('项目名称 *', '<input class="input" name="name" value="' + esc(p ? p.name : '') + '" />') +
             field('关联客户 *', '<select class="select" name="customerId">' + custOpts + '</select>') +
-            field('项目阶段', '<select class="select" name="stage">' + stageOpts + '</select>') +
+            field('项目类别', '<select class="select" name="category">' + catOpts + '</select>') +
+            field('项目类型', '<select class="select" name="type">' + typeOpts + '</select>') +
             field('项目金额（万）', '<input class="input" type="number" name="amount" min="0" value="' + (p ? p.amount : 0) + '" />') +
             field('赢单概率(%)', '<input class="input" type="number" name="probability" min="0" max="100" value="' + (p ? p.probability : 30) + '" />') +
-            field('项目进度(%)', '<input class="input" type="number" name="progress" min="0" max="100" value="' + (p ? p.progress : 10) + '" />') +
+            field('项目地址', '<input class="input" name="address" value="' + esc(p ? p.address : '') + '" placeholder="城市 + 区，门牌可留待补充" />') +
+            field('投标 / 采购时间', '<input class="input" type="date" name="bidAt" value="' + (p && p.bidAt ? p.bidAt : '') + '" />') +
+            field('报备成功时间', '<input class="input" type="date" name="reportAt" value="' + (p && p.reportAt ? p.reportAt : UI.todayISO()) + '" />') +
+            field('报备续报时间', '<input class="input" type="date" name="renewAt" value="' + (p && p.renewAt ? p.renewAt : '') + '" />') +
+            field('成交日期（A/B）', '<input class="input" type="date" name="dealAt" value="' + (p && p.dealAt ? p.dealAt : '') + '" />') +
+            field('最近沟通', '<input class="input" type="date" name="lastContact" value="' + (p && p.lastContact ? p.lastContact : UI.todayISO()) + '" />') +
             field('负责人', '<select class="select" name="owner">' + ownerOpts + '</select>') +
-            field('开始日期', '<input class="input" type="date" name="startDate" value="' + (p ? p.startDate : UI.todayISO()) + '" />') +
-            field('预计签约日期', '<input class="input" type="date" name="expectSign" value="' + (p ? p.expectSign : '') + '" />') +
-            '<div style="grid-column:1/-1">' + field('备注', '<textarea class="textarea" name="remark">' + esc(p ? p.remark : '') + '</textarea>') + '</div>' +
-          '</div>',
+            '<div style="grid-column:1/-1">' + field('跟进记录 / 备注', '<textarea class="textarea" name="remark">' + esc(p ? p.remark : '') + '</textarea>') + '</div>' +
+          '</div>' +
+          '<div class="notice mt-16">' + I('warn') + '<span>报备有效期规则暂未启用，只记录成功与续报日期；类别决定沟通频次提醒。</span></div>',
         footer: '<button class="btn" data-cancel>取消</button><button class="btn primary" data-save>保存</button>',
         onMount: function (el) {
           el.querySelector('[data-cancel]').addEventListener('click', UI.closeModal);
@@ -827,12 +903,17 @@
             if (!f.name) { UI.toast('请填写项目名称', 'err'); return; }
             if (!f.customerId) { UI.toast('请选择关联客户', 'err'); return; }
             var owner = f.owner || self.me().id;
+            var category = f.category || 'D';
+            var prob = Number(f.probability) || 0;
+            if (category === 'A' || category === 'B') prob = 100;
+            if (category === 'F') prob = 0;
             var payload = {
-              name: f.name, customerId: f.customerId, stage: f.stage || '立项',
-              amount: Number(f.amount) || 0, probability: Number(f.probability) || 0,
-              owner: owner, team: DB.user(owner).team,
-              startDate: f.startDate || UI.todayISO(), expectSign: f.expectSign || null,
-              progress: Number(f.progress) || 0, remark: f.remark
+              name: f.name, customerId: f.customerId, category: category, type: f.type || '会议',
+              amount: Number(f.amount) || 0, probability: prob, address: f.address || '—',
+              bidAt: f.bidAt || null, reportAt: f.reportAt || null, renewAt: f.renewAt || null,
+              dealAt: f.dealAt || (['A', 'B'].indexOf(category) > -1 ? UI.todayISO() : null),
+              lastContact: f.lastContact || null,
+              owner: owner, team: DB.user(owner).team, remark: f.remark
             };
             if (p) {
               Object.assign(p, payload);
@@ -840,6 +921,7 @@
               payload.id = DB.uid('j');
               payload.code = 'PJ-' + (2600 + DB.data.projects.length + 1);
               payload.from = null;
+              payload.logs = [];
               DB.data.projects.unshift(payload);
             }
             DB.save();
@@ -892,6 +974,7 @@
             '<span class="badge ghost">' + esc(p.source) + '</span></div>' +
           '<div class="card"><div class="card-bd"><div class="info-grid">' +
             info('关联客户', c ? esc(c.name) : '客户已删除') +
+            info('项目类型', esc(p.type || '—')) +
             info('预计金额', UI.money(p.amount)) +
             info('置信度', p.confidence) +
             info('预计启动', p.expectStart || '未定') +
@@ -927,6 +1010,9 @@
         return '<option value="' + u.id + '"' + (p ? p.owner === u.id : u.id === self.me().id) + '>' + esc(u.name) + '</option>';
       }).join('');
       var confOpts = DB.CONFIDENCE.map(function (c) { return '<option' + (p && p.confidence === c ? ' selected' : '') + '>' + c + '</option>'; }).join('');
+      var typeOpts = DB.PROJECT_TYPES.map(function (t) {
+        return '<option value="' + t + '"' + (p && p.type === t ? ' selected' : '') + '>' + esc(t) + '</option>';
+      }).join('');
       var srcOpts = DB.SOURCES.map(function (s) { return '<option' + (p && p.source === s ? ' selected' : '') + '>' + s + '</option>'; }).join('');
       var statusOpts = ['跟进中', '已转项目', '已放弃'].map(function (s) { return '<option' + (p && p.status === s ? ' selected' : '') + '>' + s + '</option>'; }).join('');
 
@@ -938,6 +1024,7 @@
           '<div class="grid cols-2">' +
             field('项目名称 *', '<input class="input" name="name" value="' + esc(p ? p.name : '') + '" />') +
             field('关联客户 *', '<select class="select" name="customerId">' + custOpts + '</select>') +
+            field('项目类型', '<select class="select" name="type">' + typeOpts + '</select>') +
             field('预计金额（万）', '<input class="input" type="number" name="amount" min="0" value="' + (p ? p.amount : 0) + '" />') +
             field('置信度', '<select class="select" name="confidence">' + confOpts + '</select>') +
             field('预计启动日期', '<input class="input" type="date" name="expectStart" value="' + (p ? p.expectStart : '') + '" />') +
@@ -957,7 +1044,7 @@
             if (!f.customerId) { UI.toast('请选择关联客户', 'err'); return; }
             var owner = f.owner || self.me().id;
             var payload = {
-              name: f.name, customerId: f.customerId, amount: Number(f.amount) || 0,
+              name: f.name, customerId: f.customerId, type: f.type || '会议', amount: Number(f.amount) || 0,
               confidence: f.confidence, expectStart: f.expectStart || '', owner: owner,
               team: DB.user(owner).team, source: f.source, status: f.status || '跟进中',
               nextAction: f.nextAction, remark: f.remark
@@ -990,9 +1077,11 @@
           var pid = DB.uid('j');
           DB.data.projects.unshift({
             id: pid, code: 'PJ-' + (2600 + DB.data.projects.length + 1), name: p.name,
-            customerId: p.customerId, stage: '立项', amount: p.amount, probability: 30,
-            owner: p.owner, team: p.team, startDate: UI.todayISO(),
-            expectSign: p.expectStart || null, progress: 10, from: p.id,
+            customerId: p.customerId, category: 'D', type: p.type || '会议', amount: p.amount,
+            probability: 30, address: (DB.customer(p.customerId) || {}).address || '—',
+            bidAt: p.expectStart || null, reportAt: UI.todayISO(), renewAt: null, dealAt: null,
+            lastContact: UI.todayISO(), owner: p.owner, team: p.team, from: p.id,
+            logs: [{ at: UI.todayISO(), by: p.owner, content: '由可预见项目 ' + p.code + ' 转入。' }],
             remark: '由可预见项目 ' + p.code + ' 转入。'
           });
           p.status = '已转项目';

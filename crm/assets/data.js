@@ -5,7 +5,7 @@
 (function () {
   'use strict';
 
-  var STORE_KEY = 'qicheng.crm.prototype.v1';
+  var STORE_KEY = 'qicheng.crm.prototype.v2';
 
   /* ---------- 日期工具：以“今天”为基准生成相对日期 ---------- */
   function day(offset) {
@@ -70,9 +70,26 @@
   var SCALES = ['小型（<50人）', '中型（50-300人）', '大型（300-1000人）', '集团（>1000人）'];
   var SOURCES = ['官网线索', '电话开发', '展会', '转介绍', '客户推荐', '存量客户复购', '项目延伸', '年度续约', '样机试用', '新客户需求', '中标延伸', '方案延伸'];
 
+  /* ============================================================
+     项目报备综合管理表 · 字典（来源：项目综合管理表模版下拉）
+     ============================================================ */
+  var PROJECT_CATEGORIES = [
+    { k: 'A', n: 'A · 结单', tone: 'teal', desc: '合同已执行完毕，已结单归档', freq: null },
+    { k: 'B', n: 'B · 成交', tone: 'teal', desc: '已成交，待交付 / 待回款', freq: 7 },
+    { k: 'C', n: 'C · 重点', tone: 'accent', desc: '重点项目，方案与商务推进中（1 周至少沟通 1 次）', freq: 7 },
+    { k: 'D', n: 'D · 潜在', tone: 'amber', desc: '需求明确，待立项报备（2 周至少沟通 1 次）', freq: 14 },
+    { k: 'E', n: 'E · 一般', tone: '', desc: '普通新增线索（3 周至少沟通 1 次）', freq: 21 },
+    { k: 'F', n: 'F · 输单', tone: 'danger', desc: '已丢单 / 放弃，不再计入在跟', freq: null }
+  ];
+  var PROJECT_TYPES = ['广播', '会议', '广播+会议', '音响', '录播', '4K分布式', '灯光', '大屏', '音视频集成'];
+  var CLIENT_ROLES = ['甲方', '设计院', '监理单位', '咨询造价', '总承包商', '弱电工程商', '核心成交客户'];
+  var CONTACT_TITLES = ['老板', '老板娘', '总经理', '副总经理', '商务', '采购', '设计', '技术', '项目经理'];
+  var INDUSTRIES = ['政府机关', '教育', '医疗', '制造业', '园区运营', '地产建筑', '交通物流', '能源电力',
+    '文旅游乐', '酒店餐饮', '商业零售', '金融', '广电传媒', '科技互联网', '弱电工程', '设计院', '其他'];
+
   var CONTACT_FIELDS = [
     { k: 'name', n: '姓名', t: 'text' },
-    { k: 'title', n: '职位', t: 'text' },
+    { k: 'title', n: '职位', t: 'select', opts: CONTACT_TITLES },
     { k: 'phone', n: '联系方式', t: 'text', ph: '建议脱敏，如 138****0000' },
     { k: 'decision', n: '项目决定权', t: 'select', opts: DECISIONS },
     { k: 'blood', n: '血浓程度', t: 'select', opts: ['1', '2', '3', '4', '5'], label: '血浓程度（1 陌生 → 5 铁杆）' },
@@ -86,10 +103,11 @@
     { g: '基础档案', key: 'basic', fields: [
       { k: 'name', n: '客户名称', t: 'text', req: true, wide: true },
       { k: 'short', n: '客户简称', t: 'text' },
-      { k: 'level', n: '类型', t: 'select', opts: ['A', 'B', 'C'], col: true },
+      { k: 'industry', n: '行业', t: 'select', opts: INDUSTRIES },
+      { k: 'role', n: '类型', t: 'select', opts: CLIENT_ROLES, col: true, hint: '渠道角色' },
+      { k: 'level', n: '客户分层', t: 'select', opts: ['A', 'B', 'C'] },
       { k: 'scale', n: '公司规模', t: 'select', opts: SCALES, col: true },
       { k: 'usage', n: '客户用量', t: 'text', col: true, ph: '如：月均 1.2 万套 / 年采购 200 台' },
-      { k: 'industry', n: '行业', t: 'text' },
       { k: 'region', n: '地区', t: 'text' },
       { k: 'address', n: '准确地址', t: 'text', wide: true, ph: '城市 + 区，门牌可留待补充' },
       { k: 'source', n: '客户来源', t: 'select', opts: SOURCES },
@@ -151,17 +169,40 @@
 
   var SURNAME = ['王', '李', '张', '刘', '杨', '黄', '吴', '徐', '孙', '马', '朱', '胡', '郭', '何', '高', '林', '罗', '郑', '梁', '宋'];
   var SECOND_ROLE = [
-    { t: '采购经理', d: '流程执行' },
-    { t: '财务经理', d: '流程执行' },
-    { t: '技术总监', d: '关键影响' },
+    { t: '采购', d: '流程执行' },
+    { t: '商务', d: '流程执行' },
+    { t: '技术', d: '关键影响' },
     { t: '总经理', d: '最终决策' },
-    { t: '运营总监', d: '关键影响' },
-    { t: '项目办主任', d: '技术把关' }
+    { t: '副总经理', d: '关键影响' },
+    { t: '项目经理', d: '技术把关' }
   ];
+
+  /* 行业 / 职位按字典归一，渠道角色按客户性质指定 */
+  var INDUSTRY_MAP = {
+    '工业软件': '科技互联网', '高端制造': '制造业', '新能源': '能源电力', '信息服务': '科技互联网',
+    '环保工程': '其他', '仪器仪表': '制造业', '物流仓储': '交通物流', '供应链科技': '科技互联网',
+    '电子制造': '制造业', '文旅运营': '文旅游乐', '建筑设计': '设计院', '机电设备': '制造业',
+    '园区运营': '园区运营', '装备制造': '制造业', '教育科技': '教育', '食品加工': '制造业',
+    '供应链管理': '交通物流', '新材料': '制造业', '管理咨询': '其他', '营销服务': '科技互联网'
+  };
+  var TITLE_MAP = {
+    '信息化负责人': '技术', '生产副总': '副总经理', '采购主管': '采购', '总经理': '总经理',
+    '项目经理': '项目经理', '研发经理': '技术', '信息部主管': '技术', '运营总监': '副总经理',
+    '厂长': '总经理', '市场经理': '商务', '所长': '总经理', '设备主管': '采购', '运营主任': '项目经理',
+    '项目办经理': '项目经理', '运营负责人': '副总经理', '供应链经理': '采购', '商务经理': '商务',
+    '副总经理': '副总经理', '合伙人': '老板', '客户总监': '商务'
+  };
+  var ROLE_MAP = {
+    c05: '弱电工程商', c11: '设计院', c12: '弱电工程商', c14: '总承包商',
+    c19: '咨询造价', c20: '核心成交客户', c10: '监理单位'
+  };
 
   customers.forEach(function (c, i) {
     var e = EXT[c.id] || {};
     var role = SECOND_ROLE[i % SECOND_ROLE.length];
+    c.industry = INDUSTRY_MAP[c.industry] || c.industry;
+    c.title = TITLE_MAP[c.title] || '技术';
+    c.role = ROLE_MAP[c.id] || '甲方';
     c.usage = e.usage || '待确认';
     c.scale = e.scale || SCALES[i % 4];
     c.competitor = e.competitor || '暂无明确竞品';
@@ -230,37 +271,52 @@
     { id: 'f24', customerId: 'c05', type: '电话', by: 'u4', at: day(-88), content: '客户明确预算不足，本期不推进。', next: null, nextAt: null }
   ];
 
-  /* ---------- 可预见项目（商机池：尚未立项的预期需求） ---------- */
+  /* ---------- 可预见项目（商机池：尚未报备立项的预期需求） ---------- */
   var foreseeables = [
-    { id: 'p01', code: 'FP-2601', name: '云枢智能二期产线数据中台', customerId: 'c01', amount: 180, confidence: '高', expectStart: ym(1, 10), owner: 'u3', team: 't1', source: '存量客户复购', status: '跟进中', nextAction: '12 月底前完成二期需求确认', createdAt: day(-40), remark: '一期方案延伸，预算已初步确认。' },
-    { id: 'p02', code: 'FP-2602', name: '恒锐精密产线改造二期', customerId: 'c02', amount: 260, confidence: '中', expectStart: ym(2, 20), owner: 'u2', team: 't1', source: '存量客户复购', status: '跟进中', nextAction: '提交可研建议书', createdAt: day(-30), remark: '需等待客户年度预算下达。' },
-    { id: 'p03', code: 'FP-2603', name: '天府数智园智慧运营平台扩容', customerId: 'c13', amount: 220, confidence: '高', expectStart: ym(1, 5), owner: 'u6', team: 't2', source: '中标延伸', status: '跟进中', nextAction: '招标结果确认后立项', createdAt: day(-25), remark: '与在建项目强相关。' },
-    { id: 'p04', code: 'FP-2604', name: '中衡咨询知识库升级', customerId: 'c19', amount: 80, confidence: '高', expectStart: ym(0, 28), owner: 'u2', team: 't1', source: '年度续约', status: '跟进中', nextAction: '续约方案内嵌升级包', createdAt: day(-19), remark: '续约时一并签约概率较高。' },
-    { id: 'p05', code: 'FP-2605', name: '云链科技供应商协同模块', customerId: 'c08', amount: 140, confidence: '中', expectStart: ym(1, 15), owner: 'u5', team: 't2', source: '项目延伸', status: '跟进中', nextAction: '主合同签约后启动', createdAt: day(-15), remark: '依赖主项目签约结果。' },
-    { id: 'p06', code: 'FP-2606', name: '滨海新材质检数据采集', customerId: 'c18', amount: 120, confidence: '中', expectStart: ym(2, 8), owner: 'u6', team: 't2', source: '样机试用', status: '跟进中', nextAction: '推动试用报告签字', createdAt: day(-12), remark: '试用结果决定是否立项。' },
-    { id: 'p07', code: 'FP-2607', name: '磐石设计院项目协同升级', customerId: 'c11', amount: 60, confidence: '低', expectStart: ym(3, 12), owner: 'u4', team: 't1', source: '方案延伸', status: '跟进中', nextAction: '院务会评审后评估', createdAt: day(-9), remark: '评审结果不确定。' },
-    { id: 'p08', code: 'FP-2608', name: '恒达电子年度维保续签', customerId: 'c09', amount: 45, confidence: '高', expectStart: ym(0, 30), owner: 'u6', team: 't2', source: '年度续约', status: '跟进中', nextAction: '发送续签报价', createdAt: day(-7), remark: '历史合作稳定。' },
-    { id: 'p09', code: 'FP-2609', name: '长江智造技改系统升级', customerId: 'c14', amount: 200, confidence: '低', expectStart: ym(4, 1), owner: 'u2', team: 't1', source: '新客户需求', status: '跟进中', nextAction: '现场需求调研', createdAt: day(-6), remark: '需求尚不明确。' },
-    { id: 'p10', code: 'FP-2610', name: '蓝湾食品追溯模块增购', customerId: 'c16', amount: 50, confidence: '中', expectStart: ym(1, 20), owner: 'u3', team: 't1', source: '存量客户复购', status: '跟进中', nextAction: '结合案例回访推进', createdAt: day(-5), remark: '客户对追溯有明确诉求。' },
-    { id: 'p11', code: 'FP-2611', name: '万象环保监测平台（已放弃）', customerId: 'c05', amount: 70, confidence: '低', expectStart: ym(-1, 10), owner: 'u4', team: 't1', source: '存量客户复购', status: '已放弃', nextAction: null, createdAt: day(-70), remark: '客户预算冻结。' },
-    { id: 'p12', code: 'FP-2612', name: '级联数据选型试点', customerId: 'c04', amount: 35, confidence: '中', expectStart: ym(1, 25), owner: 'u3', team: 't1', source: '新客户需求', status: '跟进中', nextAction: '线上演示后确认试点范围', createdAt: day(-4), remark: '试点通过可放大。' }
+    { id: 'p01', code: 'FP-2601', name: '云枢智能二期会议系统扩容', customerId: 'c01', type: '会议', amount: 180, confidence: '高', expectStart: ym(1, 10), owner: 'u3', team: 't1', source: '存量客户复购', status: '跟进中', nextAction: '12 月底前完成二期需求确认', createdAt: day(-40), remark: '一期方案延伸，预算已初步确认。' },
+    { id: 'p02', code: 'FP-2602', name: '恒锐精密二期广播扩容', customerId: 'c02', type: '广播', amount: 260, confidence: '中', expectStart: ym(2, 20), owner: 'u2', team: 't1', source: '存量客户复购', status: '跟进中', nextAction: '提交可研建议书', createdAt: day(-30), remark: '需等待客户年度预算下达。' },
+    { id: 'p03', code: 'FP-2603', name: '天府数智园指挥中心二期', customerId: 'c13', type: '4K分布式', amount: 220, confidence: '高', expectStart: ym(1, 5), owner: 'u6', team: 't2', source: '中标延伸', status: '跟进中', nextAction: '招标结果确认后立项', createdAt: day(-25), remark: '与在建项目强相关。' },
+    { id: 'p04', code: 'FP-2604', name: '中衡咨询视频会议升级', customerId: 'c19', type: '会议', amount: 80, confidence: '高', expectStart: ym(0, 28), owner: 'u2', team: 't1', source: '年度续约', status: '跟进中', nextAction: '续约方案内嵌升级包', createdAt: day(-19), remark: '续约时一并签约概率较高。' },
+    { id: 'p05', code: 'FP-2605', name: '云链科技展厅大屏增补', customerId: 'c08', type: '大屏', amount: 140, confidence: '中', expectStart: ym(1, 15), owner: 'u5', team: 't2', source: '项目延伸', status: '跟进中', nextAction: '主合同签约后启动', createdAt: day(-15), remark: '依赖主项目签约结果。' },
+    { id: 'p06', code: 'FP-2606', name: '滨海新材质检中心音响', customerId: 'c18', type: '音响', amount: 120, confidence: '中', expectStart: ym(2, 8), owner: 'u6', team: 't2', source: '样机试用', status: '跟进中', nextAction: '推动试用报告签字', createdAt: day(-12), remark: '试用结果决定是否立项。' },
+    { id: 'p07', code: 'FP-2607', name: '磐石设计院报告厅灯光', customerId: 'c11', type: '灯光', amount: 60, confidence: '低', expectStart: ym(3, 12), owner: 'u4', team: 't1', source: '方案延伸', status: '跟进中', nextAction: '院务会评审后评估', createdAt: day(-9), remark: '评审结果不确定。' },
+    { id: 'p08', code: 'FP-2608', name: '恒达电子年度广播维保续签', customerId: 'c09', type: '广播', amount: 45, confidence: '高', expectStart: ym(0, 30), owner: 'u6', team: 't2', source: '年度续约', status: '跟进中', nextAction: '发送续签报价', createdAt: day(-7), remark: '历史合作稳定。' },
+    { id: 'p09', code: 'FP-2609', name: '长江智造培训室音视频', customerId: 'c14', type: '音视频集成', amount: 200, confidence: '低', expectStart: ym(4, 1), owner: 'u2', team: 't1', source: '新客户需求', status: '跟进中', nextAction: '现场需求调研', createdAt: day(-6), remark: '需求尚不明确。' },
+    { id: 'p10', code: 'FP-2610', name: '蓝湾食品展厅大屏增补', customerId: 'c16', type: '大屏', amount: 50, confidence: '中', expectStart: ym(1, 20), owner: 'u3', team: 't1', source: '存量客户复购', status: '跟进中', nextAction: '结合案例回访推进', createdAt: day(-5), remark: '客户对展厅升级有明确诉求。' },
+    { id: 'p11', code: 'FP-2611', name: '万象环保会议室改造（已放弃）', customerId: 'c05', type: '会议', amount: 70, confidence: '低', expectStart: ym(-1, 10), owner: 'u4', team: 't1', source: '存量客户复购', status: '已放弃', nextAction: null, createdAt: day(-70), remark: '客户预算冻结。' },
+    { id: 'p12', code: 'FP-2612', name: '级联数据选型试点', customerId: 'c04', type: '会议', amount: 35, confidence: '中', expectStart: ym(1, 25), owner: 'u3', team: 't1', source: '新客户需求', status: '跟进中', nextAction: '线上演示后确认试点范围', createdAt: day(-4), remark: '试点通过可放大。' }
   ];
 
-  /* ---------- 正式项目 ---------- */
+  /* ---------- 正式项目（项目报备综合管理表口径） ---------- */
   var projects = [
-    { id: 'j01', code: 'PJ-2601', name: '云枢智能数字化底座一期', customerId: 'c01', stage: '方案', amount: 286, probability: 60, owner: 'u3', team: 't1', startDate: day(-60), expectSign: day(35), progress: 45, from: null, remark: '方案已提交，等待技术委员会评审。' },
-    { id: 'j02', code: 'PJ-2602', name: '恒锐精密产线数字化一期', customerId: 'c02', stage: '交付中', amount: 320, probability: 100, owner: 'u2', team: 't1', startDate: day(-180), expectSign: day(-120), progress: 78, from: null, remark: '一期交付中，验收预计本季度完成。' },
-    { id: 'j03', code: 'PJ-2603', name: '前海云链供应商协同平台', customerId: 'c08', stage: '商务谈判', amount: 340, probability: 80, owner: 'u5', team: 't2', startDate: day(-70), expectSign: day(18), progress: 65, from: null, remark: '价格条款谈判中，争取服务年限置换。' },
-    { id: 'j04', code: 'PJ-2604', name: '天府数智园智慧运营平台', customerId: 'c13', stage: '投标', amount: 460, probability: 50, owner: 'u6', team: 't2', startDate: day(-90), expectSign: day(42), progress: 35, from: null, remark: '已递交投标文件，等待开标。' },
-    { id: 'j05', code: 'PJ-2605', name: '中科智测检测数据平台', customerId: 'c06', stage: '立项', amount: 96, probability: 30, owner: 'u2', team: 't1', startDate: day(-20), expectSign: day(55), progress: 15, from: null, remark: '技术评审通过，待商务报价。' },
-    { id: 'j06', code: 'PJ-2606', name: '中衡咨询知识管理升级', customerId: 'c19', stage: '签约', amount: 220, probability: 95, owner: 'u2', team: 't1', startDate: day(-45), expectSign: day(7), progress: 90, from: null, remark: '合同条款已确认，走用印流程。' },
-    { id: 'j07', code: 'PJ-2607', name: '恒达电子年度维保服务', customerId: 'c09', stage: '交付中', amount: 68, probability: 100, owner: 'u6', team: 't2', startDate: day(-300), expectSign: day(-290), progress: 88, from: null, remark: '年度服务执行中。' },
-    { id: 'j08', code: 'PJ-2608', name: '蓝湾食品供应链追溯项目', customerId: 'c16', stage: '已结项', amount: 98, probability: 100, owner: 'u3', team: 't1', startDate: day(-260), expectSign: day(-240), progress: 100, from: null, remark: '已结项，可作为行业案例。' },
-    { id: 'j09', code: 'PJ-2609', name: '磐石设计院协同设计平台', customerId: 'c11', stage: '方案', amount: 128, probability: 45, owner: 'u4', team: 't1', startDate: day(-40), expectSign: day(48), progress: 30, from: null, remark: '方案评审中。' },
-    { id: 'j10', code: 'PJ-2610', name: '滨海新材质检数据试点', customerId: 'c18', stage: '立项', amount: 120, probability: 35, owner: 'u6', team: 't2', startDate: day(-15), expectSign: day(70), progress: 20, from: null, remark: '样机试用阶段。' },
-    { id: 'j11', code: 'PJ-2611', name: '星火教育运营中台（丢单）', customerId: 'c15', stage: '已丢单', amount: 150, probability: 0, owner: 'u5', team: 't2', startDate: day(-140), expectSign: day(-30), progress: 0, from: null, remark: '客户预算冻结，本期丢单。' },
-    { id: 'j12', code: 'PJ-2612', name: '恒锐精密二期预研', customerId: 'c02', stage: '立项', amount: 260, probability: 40, owner: 'u2', team: 't1', startDate: day(-8), expectSign: day(80), progress: 10, from: 'p02', remark: '由可预见项目 FP-2602 转入，先行预研。' }
+    { id: 'j01', code: 'PJ-2601', name: '云枢智能总部会议室音视频改造', customerId: 'c01', category: 'C', type: '会议', amount: 286, probability: 60, address: '杭州市余杭区（详细地址待补充）', bidAt: day(35), reportAt: day(-40), renewAt: day(-10), dealAt: null, lastContact: day(-4), owner: 'u3', team: 't1', from: null, remark: '3 间会议室，4K 分布式方案待院方评审。', logs: [
+      { at: day(-4), by: 'u3', content: '现场勘察 3 间会议室，确认 4K 分布式方案与预算口径。' },
+      { at: day(-18), by: 'u3', content: '提交初版方案，客户要求补充与现有中控的对接说明。' }
+    ]},
+    { id: 'j02', code: 'PJ-2602', name: '恒锐精密厂区广播系统', customerId: 'c02', category: 'B', type: '广播', amount: 320, probability: 100, address: '苏州市吴中区（详细地址待补充）', bidAt: day(-150), reportAt: day(-180), renewAt: day(-140), dealAt: day(-120), lastContact: day(-9), owner: 'u2', team: 't1', from: null, remark: '已成交，进入交付排期。', logs: [
+      { at: day(-9), by: 'u2', content: '确认交付排期，客户要求月底前完成厂区一期布线。' }
+    ]},
+    { id: 'j03', code: 'PJ-2603', name: '云链科技多功能会议厅', customerId: 'c08', category: 'C', type: '会议', amount: 340, probability: 80, address: '深圳市南山区前海（详细地址待补充）', bidAt: day(18), reportAt: day(-70), renewAt: day(-20), dealAt: null, lastContact: day(-1), owner: 'u5', team: 't2', from: null, remark: '价格条款谈判中，争取服务年限置换。', logs: [
+      { at: day(-1), by: 'u5', content: '第二次商务谈判，客户希望价格下浮 8%，可用延长服务年限置换。' },
+      { at: day(-11), by: 'u5', content: '确认采购流程：需三家比价，最终由运营总监拍板。' }
+    ]},
+    { id: 'j04', code: 'PJ-2604', name: '天府数智园指挥中心 4K 分布式', customerId: 'c13', category: 'C', type: '4K分布式', amount: 460, probability: 50, address: '成都市天府新区（详细地址待补充）', bidAt: day(42), reportAt: day(-90), renewAt: day(-30), dealAt: null, lastContact: day(-2), owner: 'u6', team: 't2', from: null, remark: '已递交投标文件，等待开标。', logs: [
+      { at: day(-2), by: 'u6', content: '陪同代理机构完成报名，资质材料已提交。' }
+    ]},
+    { id: 'j05', code: 'PJ-2605', name: '中科智测会议室录播系统', customerId: 'c06', category: 'D', type: '录播', amount: 96, probability: 30, address: '合肥市蜀山区（详细地址待补充）', bidAt: day(55), reportAt: day(-20), renewAt: null, dealAt: null, lastContact: day(-16), owner: 'u2', team: 't1', from: null, remark: '技术评审通过，待商务报价。' },
+    { id: 'j06', code: 'PJ-2606', name: '中衡咨询培训室音响改造', customerId: 'c19', category: 'B', type: '音响', amount: 220, probability: 95, address: '北京市朝阳区（详细地址待补充）', bidAt: day(-30), reportAt: day(-45), renewAt: null, dealAt: day(-5), lastContact: day(-3), owner: 'u2', team: 't1', from: null, remark: '合同条款已确认，走用印流程。' },
+    { id: 'j07', code: 'PJ-2607', name: '恒达电子厂区广播维保', customerId: 'c09', category: 'A', type: '广播', amount: 68, probability: 100, address: '东莞市长安镇（详细地址待补充）', bidAt: day(-300), reportAt: day(-320), renewAt: null, dealAt: day(-150), lastContact: day(-16), owner: 'u6', team: 't2', from: null, remark: '年度服务已结单，可续签维保。' },
+    { id: 'j08', code: 'PJ-2608', name: '蓝湾食品展厅音视频集成', customerId: 'c16', category: 'A', type: '音视频集成', amount: 98, probability: 100, address: '青岛市黄岛区（详细地址待补充）', bidAt: day(-280), reportAt: day(-280), renewAt: null, dealAt: day(-60), lastContact: day(-12), owner: 'u3', team: 't1', from: null, remark: '已结单，可作为行业案例。' },
+    { id: 'j09', code: 'PJ-2609', name: '磐石设计院会议室升级', customerId: 'c11', category: 'D', type: '会议', amount: 128, probability: 45, address: '南京市鼓楼区（详细地址待补充）', bidAt: day(48), reportAt: day(-40), renewAt: null, dealAt: null, lastContact: day(-3), owner: 'u4', team: 't1', from: null, remark: '方案评审中。' },
+    { id: 'j10', code: 'PJ-2610', name: '滨海新材报告厅灯光音响', customerId: 'c18', category: 'E', type: '灯光', amount: 120, probability: 35, address: '天津市滨海新区（详细地址待补充）', bidAt: day(70), reportAt: day(-15), renewAt: null, dealAt: null, lastContact: day(-25), owner: 'u6', team: 't2', from: null, remark: '样机试用阶段，需按 3 周频次跟进。' },
+    { id: 'j11', code: 'PJ-2611', name: '星火教育录播教室（输单）', customerId: 'c15', category: 'F', type: '录播', amount: 150, probability: 0, address: '长沙市岳麓区（详细地址待补充）', bidAt: day(-30), reportAt: day(-140), renewAt: null, dealAt: null, lastContact: day(-120), owner: 'u5', team: 't2', from: null, remark: '客户预算冻结，本期输单。' },
+    { id: 'j12', code: 'PJ-2612', name: '恒锐精密二期广播扩容', customerId: 'c02', category: 'D', type: '广播', amount: 260, probability: 40, address: '苏州市吴中区（详细地址待补充）', bidAt: day(80), reportAt: day(-8), renewAt: null, dealAt: null, lastContact: day(-6), owner: 'u2', team: 't1', from: 'p02', remark: '由可预见项目 FP-2602 转入，先行预研。' }
   ];
+
+  projects.forEach(function (p) {
+    if (!p.logs) p.logs = [{ at: p.lastContact || p.reportAt || day(-10), by: p.owner, content: p.remark || '常规沟通，暂无新增结论。' }];
+  });
+
 
   /* ---------- 权限模型 ---------- */
   var ACTIONS = [
@@ -277,7 +333,7 @@
       { k: 'project.view', n: '查看项目' },
       { k: 'project.create', n: '新建项目' },
       { k: 'project.edit', n: '编辑项目' },
-      { k: 'project.stage', n: '推进项目阶段' },
+      { k: 'project.stage', n: '更新项目类别' },
       { k: 'project.delete', n: '删除项目' },
       { k: 'foresight.create', n: '新建可预见项目' },
       { k: 'foresight.edit', n: '编辑可预见项目' },
@@ -340,8 +396,12 @@
     MENUS: MENUS,
     ROLES: ROLES,
     DEFAULT_MATRIX: JSON.parse(JSON.stringify(defaultMatrix)),
-    STAGES: ['立项', '方案', '投标', '商务谈判', '签约', '交付中', '已结项', '已丢单'],
-    BOARD_STAGES: ['立项', '方案', '投标', '商务谈判', '签约', '交付中'],
+    CATEGORIES: PROJECT_CATEGORIES,
+    CAT_KEYS: ['A', 'B', 'C', 'D', 'E', 'F'],
+    PROJECT_TYPES: PROJECT_TYPES,
+    CLIENT_ROLES: CLIENT_ROLES,
+    CONTACT_TITLES: CONTACT_TITLES,
+    INDUSTRIES: INDUSTRIES,
     CONFIDENCE: ['高', '中', '低'],
     SOURCES: SOURCES,
     CUSTOMER_GROUPS: CUSTOMER_GROUPS,
@@ -400,6 +460,25 @@
     bloodText: function (v) {
       var n = Number(v) || 0;
       return n ? n + ' · ' + (BLOOD[n - 1] || '') : '—';
+    },
+
+    cat: function (k) {
+      return PROJECT_CATEGORIES.filter(function (c) { return c.k === k; })[0] ||
+        { k: k, n: k, tone: '', desc: '', freq: null };
+    },
+
+    /* 沟通频次校验：类别决定跟进节奏，超期在列表与驾驶舱预警 */
+    comm: function (p) {
+      var meta = this.cat(p.category);
+      if (meta.freq == null) return { days: null, need: null, level: 'none' };
+      var days = null;
+      if (p.lastContact) {
+        var a = new Date(p.lastContact + 'T00:00:00'), b = new Date();
+        b.setHours(0, 0, 0, 0);
+        days = Math.round((b - a) / 86400000);
+      }
+      var level = days == null ? 'none' : (days > meta.freq ? 'over' : (days > meta.freq - 3 ? 'due' : 'ok'));
+      return { days: days, need: meta.freq, level: level };
     },
 
     project: function (id) {
