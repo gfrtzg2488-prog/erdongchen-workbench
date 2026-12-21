@@ -1,0 +1,13 @@
+{
+  "name": "qicheng-crm",
+  "version": "1.0.0",
+  "private": true,
+  "description": "启程 CRM · 客户与项目管理（B/S 架构：Node HTTP + REST API + 服务端会话）",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "engines": {
+    "node": ">=18"
+  }
+}
