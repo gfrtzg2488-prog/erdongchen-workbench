@@ -91,7 +91,7 @@
 
   /* ---------- 徽标 ---------- */
   function levelBadge(l) {
-    return '<span class="badge ' + (l === 'A' ? 'solid' : l === 'B' ? '' : 'ghost') + '">' + esc(l) + ' 级</span>';
+    return '<span class="badge ' + (l === 'A' ? 'solid' : l === 'B' ? '' : 'ghost') + '">' + esc(l) + ' 类</span>';
   }
   function statusBadge(s) {
     var map = { '潜在': 'amber', '跟进中': 'accent', '已成交': 'teal', '已流失': 'danger' };

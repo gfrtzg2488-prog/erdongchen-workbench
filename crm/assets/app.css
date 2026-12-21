@@ -259,6 +259,33 @@ input, select, textarea { font-family: inherit; font-size: inherit; color: inher
 .gap-6 { gap: 6px; } .gap-10 { gap: 10px; } .gap-14 { gap: 14px; } .gap-20 { gap: 20px; }
 .mt-6 { margin-top: 6px; } .mt-10 { margin-top: 10px; } .mt-16 { margin-top: 16px; } .mt-24 { margin-top: 24px; }
 
+/* ============================== 分组表单 / 联系人 ============================== */
+.form-section { border-top: 1px dashed var(--line); padding-top: 14px; margin-top: 14px; }
+.form-section:first-child { border-top: 0; padding-top: 0; margin-top: 0; }
+.fs-hd {
+  display: flex; align-items: baseline; justify-content: space-between; gap: 10px;
+  margin-bottom: 12px;
+}
+.fs-hd b {
+  font-family: var(--font-serif); font-size: 13.5px; letter-spacing: .02em;
+  display: inline-flex; align-items: center; gap: 7px;
+}
+.fs-hd b::before { content: ""; width: 3px; height: 13px; background: var(--accent); border-radius: 1px; }
+.contact-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 10px; }
+.contact-head .lbl { font-family: var(--font-mono); font-size: 10px; letter-spacing: .1em; text-transform: uppercase; color: var(--muted); }
+.contact-row { border: 1px solid var(--line); background: var(--paper); border-radius: 2px; padding: 12px 14px; margin-bottom: 10px; }
+.cr-hd { display: flex; align-items: center; justify-content: space-between; margin-bottom: 10px; }
+.cr-hd b { font-size: 11.5px; color: var(--ink-3); font-weight: 600; }
+.contact-row .field > label { text-transform: none; letter-spacing: .02em; font-size: 10.5px; }
+.mini-tbl-wrap { overflow-x: auto; border: 1px solid var(--line); border-radius: 2px; background: var(--paper-2); }
+table.mini-tbl { width: 100%; border-collapse: collapse; font-size: 11.5px; min-width: 760px; }
+table.mini-tbl th {
+  text-align: left; padding: 7px 10px; font-family: var(--font-mono); font-size: 9px; letter-spacing: .1em;
+  text-transform: uppercase; color: var(--muted); background: var(--paper-3); border-bottom: 1px solid var(--line); white-space: nowrap;
+}
+table.mini-tbl td { padding: 8px 10px; border-bottom: 1px solid var(--line); color: var(--ink-3); white-space: nowrap; }
+table.mini-tbl tbody tr:last-child td { border-bottom: 0; }
+
 /* ============================== 驾驶舱 ============================== */
 .kpis { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; margin-bottom: 16px; }
 .kpi {
@@ -354,6 +381,21 @@ table.tbl tbody tr:last-child td { border-bottom: 0; }
 .tbl-actions .btn { white-space: nowrap; }
 tr:hover .tbl-actions { opacity: 1; }
 .tbl-empty { padding: 46px 20px; text-align: center; color: var(--muted); font-size: 12.5px; }
+
+/* 登记表视图：31 列横向滚动，前两列吸附 */
+.table-wrap.wide { overflow-x: auto; }
+table.tbl-reg { min-width: 2900px; }
+table.tbl-reg th, table.tbl-reg td { white-space: nowrap; padding: 9px 12px; }
+table.tbl-reg td { font-size: 12px; color: var(--ink-3); vertical-align: top; }
+table.tbl-reg th:nth-child(1), table.tbl-reg td:nth-child(1) {
+  position: sticky; left: 0; z-index: 2; width: 44px; background: var(--paper-2); border-right: 1px solid var(--line);
+}
+table.tbl-reg th:nth-child(2), table.tbl-reg td:nth-child(2) {
+  position: sticky; left: 44px; z-index: 2; background: var(--paper-2); border-right: 1px solid var(--line-2); min-width: 168px;
+}
+table.tbl-reg th:nth-child(1), table.tbl-reg th:nth-child(2) { background: var(--paper-3); z-index: 3; }
+table.tbl-reg tbody tr:hover td:nth-child(1), table.tbl-reg tbody tr:hover td:nth-child(2) { background: #f7f4ec; }
+table.tbl-reg .badge { font-size: 10px; padding: 1px 6px; }
 .pager { display: flex; align-items: center; justify-content: space-between; padding: 11px 16px; border: 1px solid var(--line); border-top: 0; background: var(--paper-2); border-radius: 0 0 var(--r) var(--r); font-size: 11.5px; color: var(--muted); }
 .pager-btns { display: flex; gap: 4px; }
 .pg { min-width: 26px; height: 26px; display: grid; place-items: center; border: 1px solid var(--line); border-radius: 2px; background: #fff; font-family: var(--font-mono); font-size: 11px; color: var(--ink-3); }

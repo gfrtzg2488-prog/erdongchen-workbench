@@ -62,6 +62,146 @@
     { id: 'c20', name: '杭州青禾数字营销有限公司', short: '青禾营销', industry: '营销服务', level: 'C', status: '潜在', owner: 'u4', team: 't1', source: '电话开发', region: '杭州', contact: '沈经理', title: '客户总监', phone: '187****8825', amount: 0, createdAt: day(-8), lastFollow: day(-2), nextFollow: day(0), tags: ['新线索'], remark: '初次接触，关注投放效率。' }
   ];
 
+  /* ============================================================
+     重点客户登记表 · 字段字典（与 31 列一一对应，序号自动生成）
+     ============================================================ */
+  var BLOOD = ['陌生', '认识', '熟络', '信任', '铁杆'];
+  var DECISIONS = ['最终决策', '关键影响', '技术把关', '流程执行', '信息提供'];
+  var SCALES = ['小型（<50人）', '中型（50-300人）', '大型（300-1000人）', '集团（>1000人）'];
+  var SOURCES = ['官网线索', '电话开发', '展会', '转介绍', '客户推荐', '存量客户复购', '项目延伸', '年度续约', '样机试用', '新客户需求', '中标延伸', '方案延伸'];
+
+  var CONTACT_FIELDS = [
+    { k: 'name', n: '姓名', t: 'text' },
+    { k: 'title', n: '职位', t: 'text' },
+    { k: 'phone', n: '联系方式', t: 'text', ph: '建议脱敏，如 138****0000' },
+    { k: 'decision', n: '项目决定权', t: 'select', opts: DECISIONS },
+    { k: 'blood', n: '血浓程度', t: 'select', opts: ['1', '2', '3', '4', '5'], label: '血浓程度（1 陌生 → 5 铁杆）' },
+    { k: 'age', n: '年龄', t: 'number' },
+    { k: 'personality', n: '性格', t: 'text' },
+    { k: 'hobby', n: '喜好', t: 'text' },
+    { k: 'relation', n: '关系', t: 'text' }
+  ];
+
+  var CUSTOMER_GROUPS = [
+    { g: '基础档案', key: 'basic', fields: [
+      { k: 'name', n: '客户名称', t: 'text', req: true, wide: true },
+      { k: 'short', n: '客户简称', t: 'text' },
+      { k: 'level', n: '类型', t: 'select', opts: ['A', 'B', 'C'], col: true },
+      { k: 'scale', n: '公司规模', t: 'select', opts: SCALES, col: true },
+      { k: 'usage', n: '客户用量', t: 'text', col: true, ph: '如：月均 1.2 万套 / 年采购 200 台' },
+      { k: 'industry', n: '行业', t: 'text' },
+      { k: 'region', n: '地区', t: 'text' },
+      { k: 'address', n: '准确地址', t: 'text', wide: true, ph: '城市 + 区，门牌可留待补充' },
+      { k: 'source', n: '客户来源', t: 'select', opts: SOURCES },
+      { k: 'status', n: '客户状态', t: 'select', opts: ['潜在', '跟进中', '已成交', '已流失'], col: true },
+      { k: 'owner', n: '负责人', t: 'owner', col: true },
+      { k: 'nextFollow', n: '下次跟进', t: 'date' },
+      { k: 'remark', n: '备注', t: 'textarea', wide: true }
+    ]},
+    { g: '关系网与决策链', key: 'relation', fields: [
+      { k: 'network', n: '关系网', t: 'textarea', wide: true, ph: '决策链、关键人、介绍人、内部支持者与反对者' },
+      { k: 'visitedHQ', n: '是否来过总部', t: 'select', opts: ['否', '是'] },
+      { k: 'referral', n: '是否转介绍', t: 'select', opts: ['否', '是'] },
+      { k: 'contacts', n: '联系人（可多个）', t: 'contacts' }
+    ]},
+    { g: '客情与动作', key: 'care', fields: [
+      { k: 'care', n: '客情', t: 'textarea', wide: true, ph: '当前客情状态、维护动作与频次' },
+      { k: 'gift', n: '客情投入（原「水果」）', t: 'text', col: true, ph: '如：季度水果 + 节日礼盒，年度约 0.8 万' },
+      { k: 'visits', n: '有效拜访次数', t: 'number', col: true }
+    ]},
+    { g: '产出与竞争', key: 'output', fields: [
+      { k: 'planOut', n: '是否产出方案', t: 'select', opts: ['否', '是'] },
+      { k: 'budget', n: '是否有标底', t: 'select', opts: ['否', '是'], hint: '是否已掌握预算 / 底价' },
+      { k: 'oppCount', n: '在跟商机数量（个）', t: 'number', col: true },
+      { k: 'competitor', n: '竞品', t: 'text', col: true },
+      { k: 'followingProject', n: '在跟进项目', t: 'text', col: true },
+      { k: 'history', n: '历史成交项目及品牌', t: 'textarea', wide: true },
+      { k: 'systems', n: '合作系统', t: 'text' }
+    ]},
+    { g: '经营结果', key: 'result', fields: [
+      { k: 'amount25', n: '25 年成交金额（万）', t: 'number', col: true },
+      { k: 'amount26', n: '26 年成交金额（万）', t: 'number', col: true },
+      { k: 'lostReason', n: '不合作原因', t: 'text', wide: true }
+    ]}
+  ];
+
+  /* ---------- 登记表扩展字段（虚构示例，地址仅到区） ---------- */
+  var EXT = {
+    c01: { usage: '年采购 200 套授权', scale: SCALES[3], competitor: '某云厂商 A', network: '董事长拍板 → CIO 把关 → 信息中心周工为技术对接人 → 集团采购部走流程。周工是内部支持者。', visitedHQ: '是', referral: '是', care: '每季度一次现场拜访，技术与业务双线沟通。', gift: '季度水果 + 中秋礼盒，年度约 0.8 万', visits: 9, planOut: '是', budget: '是', oppCount: 2, followingProject: '数字化底座一期、集团门户升级', history: '一期数据中台（某国产数据库品牌）', systems: 'SAP、用友', a25: 168, a26: 286, address: '杭州市余杭区文一西路（详细门牌待补充）', decision: '技术把关', blood: 5, age: 41, personality: '谨慎、重细节', hobby: '马拉松、手冲咖啡', relation: '认识 3 年，多次总部接待，可直接约到 CIO' },
+    c02: { usage: '月均 1.2 万件精密件', scale: SCALES[2], competitor: '本地集成商 B', network: '生产副总决策，设备部执行，集团财务复核预算。', visitedHQ: '是', referral: '否', care: '交付期驻场配合，问题 2 小时内响应。', gift: '年度水果卡 2 张', visits: 12, planOut: '是', budget: '是', oppCount: 1, followingProject: '产线数字化二期', history: '产线数字化一期（自有品牌）', systems: '金蝶', a25: 192, a26: 320, address: '苏州市吴中区木渎镇（详细门牌待补充）' },
+    c03: { usage: '年用量约 800 台', scale: SCALES[1], competitor: '外地厂商 C（价格低）', network: '采购主管为入口，技术负责人尚未接触，预算需集团审批。', visitedHQ: '否', referral: '否', care: '电话为主，尚未建立深度信任。', gift: '暂无', visits: 3, planOut: '是', budget: '否', oppCount: 1, followingProject: '澜图新能源选型试点', history: '无历史成交', systems: '—', a25: 0, a26: 0, address: '宁波市北仑区（详细门牌待补充）', decision: '流程执行', blood: 2, age: 33, personality: '直接、讲效率', hobby: '篮球', relation: '认识 2 个月，仅限采购流程沟通' },
+    c04: { usage: '待确认', scale: SCALES[1], competitor: '暂无明确竞品', network: '仅联系到总经理，尚未摸清技术负责人口径。', visitedHQ: '否', referral: '否', care: '首次电话后加了微信，回复较慢。', gift: '暂无', visits: 1, planOut: '否', budget: '否', oppCount: 1, followingProject: '—', history: '无历史成交', systems: '—', a25: 0, a26: 0, address: '上海市徐汇区（详细门牌待补充）', decision: '最终决策', blood: 1, age: 45, personality: '强势、抓大放小', hobby: '高尔夫', relation: '仅一次电话沟通' },
+    c05: { usage: '年用量约 300 台', scale: SCALES[0], competitor: '本地小厂 D', network: '项目经理使用方，采购无预算权限。', visitedHQ: '否', referral: '否', care: '已停止维护。', gift: '暂无', visits: 2, planOut: '是', budget: '否', oppCount: 0, followingProject: '—', history: '无历史成交', systems: '—', a25: 0, a26: 0, address: '无锡市新吴区（详细门牌待补充）', lostReason: '预算低于成本线，价格原因本期放弃', decision: '技术把关', blood: 2, age: 37, personality: '温和、讲道理', hobby: '钓鱼', relation: '关系尚可，但预算受限' },
+    c06: { usage: '年采购 60 套检测模块', scale: SCALES[1], competitor: '高校背景厂商 E', network: '研发经理主导技术评审，院领导最终签字。', visitedHQ: '是', referral: '是', care: '技术交流会常邀，反馈积极。', gift: '春节茶礼', visits: 6, planOut: '是', budget: '是', oppCount: 2, followingProject: '检测数据平台立项', history: '检测模块试用（自有品牌）', systems: '自研 LIMS', a25: 96, a26: 96, address: '合肥市蜀山区（详细门牌待补充）' },
+    c07: { usage: '月均 2000 单', scale: SCALES[1], competitor: 'SaaS 轻量厂商 F', network: '信息部主管为唯一联系人，尚未上行。', visitedHQ: '否', referral: '否', care: '微信沟通为主，频次低。', gift: '暂无', visits: 2, planOut: '否', budget: '否', oppCount: 1, followingProject: '港联轻量版试点', history: '无历史成交', systems: '—', a25: 0, a26: 0, address: '广州市南沙区（详细门牌待补充）', decision: '技术把关', blood: 2, age: 31, personality: '理性、看数据', hobby: '骑行', relation: '认识 1 个月' },
+    c08: { usage: '日均 3 万单', scale: SCALES[2], competitor: '头部 SaaS 厂商 G', network: '运营总监拍板，采购走三家比价，CEO 只在超预算时介入。', visitedHQ: '是', referral: '是', care: '月度复盘会 + 季度高层拜访。', gift: '中秋礼盒 + 年度水果卡', visits: 11, planOut: '是', budget: '是', oppCount: 3, followingProject: '供应商协同平台', history: '协同模块试点（自有品牌）', systems: '自研中台', a25: 340, a26: 340, address: '深圳市南山区前海（详细门牌待补充）' },
+    c09: { usage: '年用量约 50 万台整机', scale: SCALES[3], competitor: '厂内自研', network: '厂长决策，设备科执行，集团层面仅备案。', visitedHQ: '是', referral: '否', care: '维保响应及时，厂长认可。', gift: '年度水果礼盒', visits: 8, planOut: '是', budget: '是', oppCount: 1, followingProject: '年度维保续签', history: '年度维保服务（自有品牌）', systems: '—', a25: 168, a26: 168, address: '东莞市长安镇（详细门牌待补充）' },
+    c10: { usage: '待确认', scale: SCALES[1], competitor: '未知', network: '仅市场经理一个入口，两次未接通。', visitedHQ: '否', referral: '否', care: '长期未触达。', gift: '暂无', visits: 0, planOut: '否', budget: '否', oppCount: 0, followingProject: '—', history: '无历史成交', systems: '—', a25: 0, a26: 0, address: '厦门市思明区（详细门牌待补充）', decision: '信息提供', blood: 1, age: 29, personality: '客气、不表态', hobby: '旅行', relation: '尚未建立有效联系' },
+    c11: { usage: '年采购 40 套设计协同', scale: SCALES[1], competitor: '设计院内购系统', network: '所长支持，院务会集体评标，财务关注分期付款。', visitedHQ: '否', referral: '是', care: '方案沟通密集，评审前每周跟进。', gift: '端午礼盒', visits: 7, planOut: '是', budget: '否', oppCount: 2, followingProject: '协同设计平台', history: '无历史成交', systems: '—', a25: 128, a26: 128, address: '南京市鼓楼区（详细门牌待补充）' },
+    c12: { usage: '年用量约 120 台', scale: SCALES[0], competitor: '本地贸易商 H', network: '设备主管推荐，老板拍板，流程简单。', visitedHQ: '否', referral: '否', care: '微信报价为主，决策快。', gift: '暂无', visits: 4, planOut: '否', budget: '是', oppCount: 1, followingProject: '标准化设备采购', history: '无历史成交', systems: '—', a25: 0, a26: 0, address: '常州市武进区（详细门牌待补充）', decision: '关键影响', blood: 3, age: 44, personality: '爽快、看价格', hobby: '打牌', relation: '认识半年，可直呼其名' },
+    c13: { usage: '覆盖园区 320 家企业', scale: SCALES[2], competitor: '运营商系集成商 I', network: '运营主任为对接人，管委会分管领导为决策人，招标代理机构执行。', visitedHQ: '是', referral: '是', care: '陪标经验已建立信任，节前拜访领导。', gift: '中秋礼盒 + 年度水果', visits: 10, planOut: '是', budget: '是', oppCount: 2, followingProject: '智慧运营平台投标', history: '园区一卡通（合作品牌）', systems: '政务云', a25: 460, a26: 460, address: '成都市天府新区（详细门牌待补充）' },
+    c14: { usage: '待确认', scale: SCALES[2], competitor: '未知', network: '项目办经理提供技改计划，尚未见到分管领导。', visitedHQ: '否', referral: '否', care: '首次调研后发送资料。', gift: '暂无', visits: 2, planOut: '否', budget: '否', oppCount: 1, followingProject: '技改系统升级', history: '无历史成交', systems: '—', a25: 0, a26: 0, address: '武汉市江夏区（详细门牌待补充）', decision: '流程执行', blood: 2, age: 39, personality: '稳重、讲流程', hobby: '书法', relation: '认识 2 周，属新联系人' },
+    c15: { usage: '年用量约 5000 账号', scale: SCALES[1], competitor: '教育垂直厂商 J', network: '运营负责人对接，预算由集团统一冻结。', visitedHQ: '否', referral: '否', care: '已暂停。', gift: '暂无', visits: 3, planOut: '是', budget: '否', oppCount: 0, followingProject: '—', history: '无历史成交', systems: '—', a25: 0, a26: 0, address: '长沙市岳麓区（详细门牌待补充）', lostReason: '内部预算冻结，需求变更，本期不推进' },
+    c16: { usage: '月均 8 万件食品', scale: SCALES[1], competitor: '食品行业专用厂商 K', network: '供应链经理主导，质量部会签，总经理知情。', visitedHQ: '是', referral: '是', care: '回访稳定，愿意做行业案例。', gift: '海鲜礼盒（客户回赠）', visits: 7, planOut: '是', budget: '是', oppCount: 1, followingProject: '追溯模块增购', history: '供应链追溯项目（自有品牌）', systems: '用友 U8', a25: 98, a26: 98, address: '青岛市黄岛区（详细门牌待补充）' },
+    c17: { usage: '年调度约 6 万车次', scale: SCALES[1], competitor: '两家本地供应商比价', network: '商务经理比价，总经理最终定标。', visitedHQ: '否', referral: '否', care: '比价阶段，靠服务承诺差异化。', gift: '暂无', visits: 4, planOut: '是', budget: '是', oppCount: 1, followingProject: '供应链调度系统', history: '无历史成交', systems: '—', a25: 0, a26: 0, address: '济南市历下区（详细门牌待补充）', decision: '流程执行', blood: 3, age: 36, personality: '精算、爱比较', hobby: '足球', relation: '认识 2 个月，沟通频繁' },
+    c18: { usage: '样机 2 台试用中', scale: SCALES[2], competitor: '进口品牌 L', network: '副总推动，质检部试用，集团技术中心复核。', visitedHQ: '是', referral: '否', care: '试用期每周回访，问题当日闭环。', gift: '中秋礼盒', visits: 6, planOut: '是', budget: '否', oppCount: 2, followingProject: '质检数据试点', history: '样机试用（自有品牌）', systems: '—', a25: 0, a26: 120, address: '天津市滨海新区（详细门牌待补充）' },
+    c19: { usage: '年服务 300+ 项目', scale: SCALES[1], competitor: '国际咨询体系 M', network: '合伙人为决策人，项目经理为日常对接，合作进入第三年。', visitedHQ: '是', referral: '是', care: '年度复盘会 + 高层互访。', gift: '年度水果卡', visits: 14, planOut: '是', budget: '是', oppCount: 2, followingProject: '知识管理升级续约', history: '知识管理系统（自有品牌）', systems: '飞书', a25: 220, a26: 220, address: '北京市朝阳区（详细门牌待补充）' },
+    c20: { usage: '待确认', scale: SCALES[0], competitor: '暂无明确竞品', network: '客户总监为入口，尚未接触决策层。', visitedHQ: '否', referral: '否', care: '新线索，电话两次。', gift: '暂无', visits: 1, planOut: '否', budget: '否', oppCount: 1, followingProject: '—', history: '无历史成交', systems: '—', a25: 0, a26: 0, address: '杭州市西湖区（详细门牌待补充）', decision: '关键影响', blood: 2, age: 30, personality: '外向、追热点', hobby: '摄影', relation: '认识 1 周' }
+  };
+
+  var SURNAME = ['王', '李', '张', '刘', '杨', '黄', '吴', '徐', '孙', '马', '朱', '胡', '郭', '何', '高', '林', '罗', '郑', '梁', '宋'];
+  var SECOND_ROLE = [
+    { t: '采购经理', d: '流程执行' },
+    { t: '财务经理', d: '流程执行' },
+    { t: '技术总监', d: '关键影响' },
+    { t: '总经理', d: '最终决策' },
+    { t: '运营总监', d: '关键影响' },
+    { t: '项目办主任', d: '技术把关' }
+  ];
+
+  customers.forEach(function (c, i) {
+    var e = EXT[c.id] || {};
+    var role = SECOND_ROLE[i % SECOND_ROLE.length];
+    c.usage = e.usage || '待确认';
+    c.scale = e.scale || SCALES[i % 4];
+    c.competitor = e.competitor || '暂无明确竞品';
+    c.network = e.network || '尚未梳理完整决策链';
+    c.visitedHQ = e.visitedHQ || '否';
+    c.referral = e.referral || '否';
+    c.care = e.care || '暂无系统化客情动作';
+    c.gift = e.gift || '暂无';
+    c.visits = e.visits == null ? 0 : e.visits;
+    c.planOut = e.planOut || '否';
+    c.budget = e.budget || '否';
+    c.oppCount = e.oppCount == null ? 0 : e.oppCount;
+    c.followingProject = e.followingProject || '—';
+    c.history = e.history || '无历史成交';
+    c.systems = e.systems || '—';
+    c.amount25 = e.a25 == null ? 0 : e.a25;
+    c.amount26 = e.a26 == null ? 0 : e.a26;
+    c.address = e.address || (c.region + '（详细门牌待补充）');
+    c.lostReason = e.lostReason || (c.status === '已流失' ? '预算或价格原因，本期不推进' : '—');
+    c.contacts = [{
+      name: c.contact, title: c.title, phone: c.phone,
+      decision: e.decision || '技术把关',
+      blood: e.blood == null ? 3 : e.blood,
+      age: e.age || (34 + (i * 3) % 18),
+      personality: e.personality || '务实、重细节',
+      hobby: e.hobby || '喝茶、行业交流',
+      relation: e.relation || '多次对接，沟通顺畅'
+    }, {
+      name: SURNAME[(i * 7 + 3) % SURNAME.length] + role.t.slice(0, 2),
+      title: role.t,
+      phone: '1' + (30 + i % 9) + '****' + String(1000 + i * 37).slice(-4),
+      decision: role.d,
+      blood: 2 + i % 3,
+      age: 40 + i % 12,
+      personality: '直接、看结果',
+      hobby: '自驾、羽毛球',
+      relation: '经主联系人引荐，信任建立中'
+    }];
+  });
+
   /* ---------- 跟进记录 ---------- */
   var follows = [
     { id: 'f01', customerId: 'c01', type: '拜访', by: 'u3', at: day(-2), content: '现场拜访信息中心，确认一期范围与预算口径，技术侧无异议。', next: '整理需求清单并同步实施方案', nextAt: day(1) },
@@ -203,7 +343,12 @@
     STAGES: ['立项', '方案', '投标', '商务谈判', '签约', '交付中', '已结项', '已丢单'],
     BOARD_STAGES: ['立项', '方案', '投标', '商务谈判', '签约', '交付中'],
     CONFIDENCE: ['高', '中', '低'],
-    SOURCES: ['官网线索', '电话开发', '展会', '转介绍', '客户推荐', '存量客户复购', '项目延伸', '年度续约', '样机试用', '新客户需求', '中标延伸', '方案延伸'],
+    SOURCES: SOURCES,
+    CUSTOMER_GROUPS: CUSTOMER_GROUPS,
+    CONTACT_FIELDS: CONTACT_FIELDS,
+    BLOOD: BLOOD,
+    DECISIONS: DECISIONS,
+    SCALES: SCALES,
     data: null,
 
     init: function () {
@@ -246,6 +391,15 @@
 
     customer: function (id) {
       return this.data.customers.filter(function (c) { return c.id === id; })[0] || null;
+    },
+
+    primary: function (c) {
+      return (c && c.contacts && c.contacts[0]) || { name: (c && c.contact) || '', title: (c && c.title) || '', phone: (c && c.phone) || '', decision: '—', blood: 3 };
+    },
+
+    bloodText: function (v) {
+      var n = Number(v) || 0;
+      return n ? n + ' · ' + (BLOOD[n - 1] || '') : '—';
     },
 
     project: function (id) {

@@ -219,22 +219,84 @@
   }
 
   /* ============================================================
-     客户管理
+     客户管理（重点客户登记表）
      ============================================================ */
+  function cut(s, n) {
+    var v = String(s == null || s === '' ? '—' : s);
+    return v.length > n
+      ? '<span title="' + esc(v) + '">' + esc(v.slice(0, n)) + '…</span>'
+      : esc(v);
+  }
+  function yesNo(v) {
+    return v === '是' ? '<span class="badge teal">是</span>' : '<span class="badge ghost">否</span>';
+  }
+  function contactNames(c) {
+    return (c.contacts || []).map(function (p) { return p.name + '（' + p.decision + '）'; }).join('、') || '—';
+  }
+
+  /* 登记表 31 列（顺序与《重点客户登记表》一致） */
+  function regHeads() {
+    return ['序号', '客户名称', '客户用量', '公司规模', '竞品', '关系网', '是否来过总部', '联系人（多个）',
+      '血浓程度', '联系方式', '职位', '类型', '项目决定权', '年龄', '性格', '喜好', '关系',
+      '是否产出方案', '是否有标底', '在跟商机数量（个）', '水果', '客情', '有效拜访次数', '是否转介绍',
+      '在跟进项目', '历史成交项目及品牌', '合作系统', '25年成交金额', '26年成交金额', '准确地址', '不合作原因'];
+  }
+  function regCells(c, i) {
+    var p = DB.primary(c);
+    return [
+      String(i + 1),
+      '<div class="cell-main">' + esc(c.short || c.name) + '</div><div class="cell-sub">' + esc(c.name) + '</div>',
+      cut(c.usage, 16),
+      esc(c.scale),
+      cut(c.competitor, 14),
+      cut(c.network, 30),
+      yesNo(c.visitedHQ),
+      cut(contactNames(c), 26),
+      DB.bloodText(p.blood),
+      '<span class="mono">' + esc(p.phone || '—') + '</span>',
+      esc(p.title || '—'),
+      UI.levelBadge(c.level),
+      esc(p.decision || '—'),
+      esc(p.age || '—'),
+      cut(p.personality, 10),
+      cut(p.hobby, 10),
+      cut(p.relation, 18),
+      yesNo(c.planOut),
+      yesNo(c.budget),
+      '<span class="num">' + (c.oppCount || 0) + '</span>',
+      cut(c.gift, 16),
+      cut(c.care, 24),
+      '<span class="num">' + (c.visits || 0) + '</span>',
+      yesNo(c.referral),
+      cut(c.followingProject, 18),
+      cut(c.history, 22),
+      cut(c.systems, 12),
+      (c.amount25 ? '<span class="num">' + UI.num(c.amount25) + '</span>' : '—'),
+      (c.amount26 ? '<span class="num">' + UI.num(c.amount26) + '</span>' : '—'),
+      cut(c.address, 24),
+      cut(c.lostReason, 20)
+    ];
+  }
+
   Pages.customers = function () {
     var st = App.state.ui.customer;
     var all = App.customers();
     var kw = (st.kw || '').trim().toLowerCase();
+    var reg = st.view === 'reg';
 
     var list = all.filter(function (c) {
-      if (kw && [c.name, c.short, c.contact, c.industry, c.region].join(' ').toLowerCase().indexOf(kw) < 0) return false;
+      var hay = [c.name, c.short, c.industry, c.region, c.address, c.competitor, c.followingProject, c.systems,
+        (c.contacts || []).map(function (p) { return p.name + ' ' + p.title + ' ' + p.phone; }).join(' ')]
+        .join(' ').toLowerCase();
+      if (kw && hay.indexOf(kw) < 0) return false;
       if (st.level !== 'all' && c.level !== st.level) return false;
       if (st.status !== 'all' && c.status !== st.status) return false;
+      if (st.scale !== 'all' && c.scale !== st.scale) return false;
       if (st.owner !== 'all' && c.owner !== st.owner) return false;
       return true;
     }).sort(function (a, b) { return (b.lastFollow || '') < (a.lastFollow || '') ? -1 : 1; });
 
-    var SIZE = 8;
+    var SIZE = reg ? 10 : 8;
     var pages = Math.max(1, Math.ceil(list.length / SIZE));
     if (st.page > pages) st.page = pages;
     var slice = list.slice((st.page - 1) * SIZE, st.page * SIZE);
@@ -247,31 +309,52 @@
       return '<option value="' + s + '"' + (st.status === s ? ' selected' : '') + '>' + (s === 'all' ? '全部状态' : s) + '</option>';
     }).join('');
 
-    var rows = slice.map(function (c) {
-      var due = c.nextFollow ? UI.dueLabel(c.nextFollow) : '未安排';
-      var over = c.nextFollow && UI.diffDays(c.nextFollow) < 0;
-      var acts = '<div class="tbl-actions">' +
+    var scaleOpts = ['all'].concat(DB.SCALES).map(function (s) {
+      return '<option value="' + s + '"' + (st.scale === s ? ' selected' : '') + '>' + (s === 'all' ? '全部规模' : s) + '</option>';
+    }).join('');
+
+    var acts = function (c) {
+      return '<div class="tbl-actions">' +
         '<button class="btn ghost sm" data-view="' + c.id + '">详情</button>' +
         (App.can('customer.edit') ? '<button class="btn ghost sm" data-edit="' + c.id + '">编辑</button>' : '') +
         (App.can('customer.transfer') ? '<button class="btn ghost sm" data-move="' + c.id + '">转移</button>' : '') +
         (App.can('customer.delete') ? '<button class="btn ghost sm" style="color:var(--danger)" data-del="' + c.id + '">删除</button>' : '') +
         '</div>';
-      return '<tr data-row="' + c.id + '">' +
-        '<td><div class="cell-main">' + esc(c.short || c.name) + '<span class="muted mono" style="font-size:10px">' + c.id.toUpperCase() + '</span></div>' +
-          '<div class="cell-sub">' + esc(c.name) + '</div></td>' +
-        '<td>' + esc(c.industry) + '<div class="cell-sub">' + esc(c.region) + '</div></td>' +
-        '<td>' + UI.levelBadge(c.level) + '</td>' +
-        '<td>' + UI.statusBadge(c.status) + '</td>' +
-        '<td>' + esc(DB.user(c.owner).name) + '<div class="cell-sub">' + esc(DB.team(c.team).name) + '</div></td>' +
-        '<td class="mono" style="font-size:11.5px">' + UI.fmtDate(c.lastFollow) + '</td>' +
-        '<td class="mono" style="font-size:11.5px;' + (over ? 'color:var(--danger)' : '') + '">' + due + '</td>' +
-        '<td class="num">' + (c.amount ? UI.money(c.amount) : '—') + '</td>' +
-        '<td>' + acts + '</td></tr>';
-    }).join('');
+    };
 
-    var table = list.length ? '<table class="tbl"><thead><tr>' +
-      '<th>客户名称</th><th>行业 / 地区</th><th>级别</th><th>状态</th><th>负责人</th><th>最近跟进</th><th>下次跟进</th><th>累计签约</th><th style="text-align:right">操作</th>' +
-      '</tr></thead><tbody>' + rows + '</tbody></table>' : '<div class="tbl-empty">没有符合条件的客户，试试调整筛选条件</div>';
+    var table;
+    if (reg) {
+      var heads = regHeads();
+      var regRows = slice.map(function (c, i) {
+        return '<tr data-row="' + c.id + '">' + regCells(c, i).map(function (v, j) {
+          return '<td class="' + (j === 0 ? 'num' : '') + '">' + v + '</td>';
+        }).join('') + '</tr>';
+      }).join('');
+      table = list.length ? '<table class="tbl tbl-reg"><thead><tr>' +
+        heads.map(function (h, i) { return '<th' + (i === 1 ? ' class="sticky-col"' : '') + '>' + h + '</th>'; }).join('') +
+        '</tr></thead><tbody>' + regRows + '</tbody></table>'
+        : '<div class="tbl-empty">没有符合条件的客户，试试调整筛选条件</div>';
+    } else {
+      var rows = slice.map(function (c) {
+        return '<tr data-row="' + c.id + '">' +
+          '<td><div class="cell-main">' + esc(c.short || c.name) +
+            '<span class="muted mono" style="font-size:10px">' + c.id.toUpperCase() + '</span></div>' +
+            '<div class="cell-sub">' + esc(c.name) + '</div></td>' +
+          '<td>' + UI.levelBadge(c.level) + '</td>' +
+          '<td>' + esc(c.scale) + '<div class="cell-sub">' + esc(c.industry) + '</div></td>' +
+          '<td>' + cut(c.usage, 14) + '</td>' +
+          '<td><span class="num">' + (c.oppCount || 0) + '</span><div class="cell-sub">' + esc(c.status) + '</div></td>' +
+          '<td class="num">' + (c.amount25 ? UI.num(c.amount25) : '—') + '</td>' +
+          '<td class="num">' + (c.amount26 ? UI.num(c.amount26) : '—') + '</td>' +
+          '<td><span class="num">' + (c.visits || 0) + '</span><div class="cell-sub">' + DB.bloodText(DB.primary(c).blood) + '</div></td>' +
+          '<td>' + esc(DB.user(c.owner).name) + '<div class="cell-sub">' + esc(DB.team(c.team).name) + '</div></td>' +
+          '<td>' + acts(c) + '</td></tr>';
+      }).join('');
+      table = list.length ? '<table class="tbl"><thead><tr>' +
+        '<th>客户名称</th><th>类型</th><th>公司规模</th><th>客户用量</th><th>在跟商机</th>' +
+        '<th>25 年成交</th><th>26 年成交</th><th>有效拜访</th><th>负责人</th><th style="text-align:right">操作</th>' +
+        '</tr></thead><tbody>' + rows + '</tbody></table>' : '<div class="tbl-empty">没有符合条件的客户，试试调整筛选条件</div>';
+    }
 
     var pager = '<div class="pager"><span>共 <b class="num">' + list.length + '</b> 位客户 · 第 ' + st.page + ' / ' + pages + ' 页' +
       (App.scope() === 'self' ? ' · 仅本人数据' : App.scope() === 'team' ? ' · 本团队数据' : ' · 全部数据') + '</span>' +
@@ -283,23 +366,28 @@
         '<button class="pg" data-page="' + (st.page + 1) + '"' + (st.page >= pages ? ' disabled' : '') + '>›</button>' +
       '</div></div>';
 
-    var html = pageHead('CUSTOMER · 客户资产', '客户管理',
-      '客户是唯一入口：跟进记录、可预见项目、正式项目都挂在客户名下。' + (App.scope() === 'self' ? '你当前只能看到自己负责的客户。' : ''),
-      (App.can('customer.export') ? '<button class="btn" data-act="export">' + I('download') + '导出</button>' : '') +
+    var html = pageHead('CUSTOMER · 重点客户登记表', '客户管理',
+      '按《重点客户登记表》31 列落地：客户档案、决策链、客情、竞争与经营结果统一登记。' +
+      (App.scope() === 'self' ? '你当前只能看到自己负责的客户。' : ''),
+      (App.can('customer.export') ? '<button class="btn" data-act="export">' + I('download') + '导出登记表</button>' : '') +
       (App.can('customer.create') ? '<button class="btn primary" data-act="new">' + I('plus') + '新建客户</button>' : '')
     ) +
       '<div class="toolbar">' +
-        '<div class="search">' + I('search') + '<input id="custSearch" class="input" placeholder="搜索客户 / 联系人 / 地区" value="' + esc(st.kw) + '" /></div>' +
+        '<div class="search">' + I('search') + '<input id="custSearch" class="input" placeholder="搜索客户 / 联系人 / 竞品 / 项目" value="' + esc(st.kw) + '" /></div>' +
         '<div class="chips">' +
           ['all', 'A', 'B', 'C'].map(function (l) {
-            return '<button class="chip ' + (st.level === l ? 'on' : '') + '" data-level="' + l + '">' + (l === 'all' ? '全部级别' : l + ' 级') + '</button>';
+            return '<button class="chip ' + (st.level === l ? 'on' : '') + '" data-level="' + l + '">' + (l === 'all' ? '全部类型' : l + ' 类') + '</button>';
           }).join('') +
         '</div>' +
-        '<select class="select" style="width:130px" id="custStatus">' + statusOpts + '</select>' +
-        (App.scope() !== 'self' ? '<select class="select" style="width:130px" id="custOwner">' + ownerOpts + '</select>' : '') +
-        '<span class="muted" style="margin-left:auto;font-size:11px">共 ' + all.length + ' 位 · 筛出 ' + list.length + ' 位</span>' +
+        '<select class="select" style="width:150px" id="custScale">' + scaleOpts + '</select>' +
+        '<select class="select" style="width:120px" id="custStatus">' + statusOpts + '</select>' +
+        (App.scope() !== 'self' ? '<select class="select" style="width:120px" id="custOwner">' + ownerOpts + '</select>' : '') +
+        '<div class="chips" style="margin-left:auto">' +
+          '<button class="chip ' + (!reg ? 'on' : '') + '" data-view-mode="list">管理视图</button>' +
+          '<button class="chip ' + (reg ? 'on' : '') + '" data-view-mode="reg">登记表视图 · 31 列</button>' +
+        '</div>' +
       '</div>' +
-      '<div class="table-wrap">' + table + '</div>' + pager;
+      '<div class="table-wrap' + (reg ? ' wide' : '') + '">' + table + '</div>' + pager;
 
     return {
       html: html,
@@ -320,17 +408,21 @@
             App.render();
           });
         });
-        var s = view.querySelector('#custStatus');
-        s.addEventListener('change', function () {
-          App.state.ui.customer.status = this.value;
-          App.state.ui.customer.page = 1;
-          App.render();
+        view.querySelectorAll('[data-view-mode]').forEach(function (n) {
+          n.addEventListener('click', function () {
+            App.state.ui.customer.view = n.getAttribute('data-view-mode');
+            App.state.ui.customer.page = 1;
+            App.render();
+          });
         });
-        var o = view.querySelector('#custOwner');
-        if (o) o.addEventListener('change', function () {
-          App.state.ui.customer.owner = this.value;
-          App.state.ui.customer.page = 1;
-          App.render();
+        ['custScale:scale', 'custStatus:status', 'custOwner:owner'].forEach(function (pair) {
+          var kv = pair.split(':');
+          var el = view.querySelector('#' + kv[0]);
+          if (el) el.addEventListener('change', function () {
+            App.state.ui.customer[kv[1]] = this.value;
+            App.state.ui.customer.page = 1;
+            App.render();
+          });
         });
         view.querySelectorAll('[data-page]').forEach(function (n) {
           n.addEventListener('click', function () {
@@ -363,6 +455,7 @@
       }
     };
   };
+
 
   /* ============================================================
      项目管理 · 项目
