@@ -1,0 +1,13 @@
+{
+  "name": "qicheng-crm",
+  "version": "1.0.0",
+  "private": true,
+  "description": "启程 CRM · 客户全周期管理与项目沟通考核（B/S）",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "engines": {
+    "node": ">=18"
+  }
+}
