@@ -8,7 +8,7 @@ const {
   store, persist, META, defaultPerms, verifyPassword, hashPassword,
   nextSeq, userById, username, teamById, permsOf, isPersistent
 } = require('./db');
-const { parseCookies, createSession, getSessionUser, destroySession, gcSessions } = require('./auth');
+const { parseCookies, createSession, getSessionUser, destroySession, gcSessions, TTL_SECONDS } = require('./auth');
 
 const PORT = +(process.env.PORT || 3000);
 const PUB = path.join(__dirname, 'public');
@@ -432,8 +432,8 @@ async function handleApi(req, res, url) {
     if (!row || row.active === 0 || !verifyPassword(String(body.password || ''), row.pwd)) {
       return json(res, 401, { ok: false, error: '账号或密码错误' });
     }
-    const sid = createSession(row.id);
-    res.setHeader('Set-Cookie', COOKIE + '=' + sid + '; Path=/; HttpOnly; SameSite=Lax; Max-Age=604800');
+    const token = createSession(row.id, row.role);
+    res.setHeader('Set-Cookie', COOKIE + '=' + token + '; Path=/; HttpOnly; SameSite=Lax; Max-Age=' + TTL_SECONDS);
     const u = { id: row.id, name: row.name, username: row.username, role: row.role, team: row.team, post: row.post };
     return json(res, 200, bootstrap(u));
   }
